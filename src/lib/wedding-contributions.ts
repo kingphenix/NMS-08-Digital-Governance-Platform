@@ -1,12 +1,17 @@
 // Wedding contribution tracker — shared by the public Companies page, the admin
 // dashboard editor, and the API routes, so it must NOT be a 'use client' module.
 
-/** Every company is asked to raise ₦80,000 towards the set wedding fund. */
+/** Default per-company goal towards the set wedding fund (₦80,000). */
 export const WEDDING_GOAL_NGN = 80000;
 
 export interface WeddingCompany {
   id: string;
   name: string;
+}
+
+export interface WeddingContributionItem extends WeddingCompany {
+  amount: number;
+  target: number;
 }
 
 export const WEDDING_COMPANIES: WeddingCompany[] = [
@@ -30,7 +35,7 @@ export const WEDDING_SEED_CONTRIBUTIONS: Record<string, number> = {
   golf: 11500,
 };
 
-/** Combined target across all 7 companies. */
+/** Combined default target across all 7 companies. */
 export const WEDDING_TOTAL_TARGET_NGN = WEDDING_GOAL_NGN * WEDDING_COMPANIES.length;
 
 export function isWeddingCompany(id: string): boolean {

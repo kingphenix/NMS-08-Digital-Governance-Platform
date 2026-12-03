@@ -18,6 +18,7 @@ interface WeddingContribution {
   id: string;
   name: string;
   amount: number;
+  target?: number;
 }
 
 const naira = (value: number) => `₦${value.toLocaleString('en-NG')}`;
@@ -28,7 +29,11 @@ export default function CompaniesPage() {
   // Starts from the recorded figures, then hydrates with the live totals an
   // administrator keeps up to date from the dashboard.
   const [weddingContributions, setWeddingContributions] = useState<WeddingContribution[]>(
-    WEDDING_COMPANIES.map((c) => ({ ...c, amount: WEDDING_SEED_CONTRIBUTIONS[c.id] ?? 0 }))
+    WEDDING_COMPANIES.map((c) => ({
+      ...c,
+      amount: WEDDING_SEED_CONTRIBUTIONS[c.id] ?? 0,
+      target: WEDDING_GOAL_NGN,
+    }))
   );
 
   useEffect(() => {
@@ -49,7 +54,10 @@ export default function CompaniesPage() {
     };
   }, []);
 
-  const weddingTotalTarget = WEDDING_GOAL_NGN * weddingContributions.length;
+  const weddingTotalTarget = weddingContributions.reduce(
+    (sum, c) => sum + (c.target ?? WEDDING_GOAL_NGN),
+    0
+  );
   const weddingTotalContributed = weddingContributions.reduce((sum, c) => sum + c.amount, 0);
 
   return (
@@ -168,19 +176,22 @@ export default function CompaniesPage() {
 
         <Card variant="glass" className="p-6 sm:p-8 space-y-8">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-7">
-            {weddingContributions.map((company) => (
-              <ProgressBar
-                key={company.id}
-                value={company.amount}
-                max={WEDDING_GOAL_NGN}
-                label={company.name}
-                sublabel={`${naira(company.amount)} of ${naira(WEDDING_GOAL_NGN)}${
-                  company.amount < WEDDING_GOAL_NGN ? ' • Part payment' : ' • Goal reached'
-                }`}
-                color="amber"
-                height="lg"
-              />
-            ))}
+            {weddingContributions.map((company) => {
+              const companyGoal = company.target ?? WEDDING_GOAL_NGN;
+              return (
+                <ProgressBar
+                  key={company.id}
+                  value={company.amount}
+                  max={companyGoal}
+                  label={company.name}
+                  sublabel={`${naira(company.amount)} of ${naira(companyGoal)}${
+                    company.amount < companyGoal ? ' • Part payment' : ' • Goal reached'
+                  }`}
+                  color="amber"
+                  height="lg"
+                />
+              );
+            })}
           </div>
 
           <div className="pt-6 border-t border-slate-200/60 space-y-3">

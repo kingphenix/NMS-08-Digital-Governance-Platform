@@ -34,6 +34,8 @@ import {
   Megaphone,
   Filter,
   Plus,
+  Minus,
+  Target,
   RefreshCw,
   Search,
   Eye,
@@ -209,10 +211,10 @@ export function AdminDashboard() {
   const [employmentSearch, setEmploymentSearch] = useState('');
   const [selectedEmploymentRequest, setSelectedEmploymentRequest] = useState<any | null>(null);
   const [employmentActionBusy, setEmploymentActionBusy] = useState<string | null>(null);
-  const [weddingContributions, setWeddingContributions] = useState<Array<{ id: string; name: string; amount: number }>>(
-    WEDDING_COMPANIES.map((c) => ({ ...c, amount: WEDDING_SEED_CONTRIBUTIONS[c.id] ?? 0 }))
+  const [weddingContributions, setWeddingContributions] = useState<Array<{ id: string; name: string; amount: number; target: number }>>(
+    WEDDING_COMPANIES.map((c) => ({ ...c, amount: WEDDING_SEED_CONTRIBUTIONS[c.id] ?? 0, target: WEDDING_GOAL_NGN }))
   );
-  const [weddingForm, setWeddingForm] = useState({ company: 'alpha', amount: '' });
+  const [weddingForm, setWeddingForm] = useState({ company: 'alpha', amount: '', targetAmount: '' });
   const [weddingBusy, setWeddingBusy] = useState(false);
   const [weddingMessage, setWeddingMessage] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
@@ -609,10 +611,19 @@ export function AdminDashboard() {
     }
   };
 
-  const submitWeddingContribution = async (mode: 'add' | 'set') => {
-    const amount = Number(weddingForm.amount);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setWeddingMessage({ tone: 'err', text: 'Enter a valid contribution amount.' });
+  const submitWeddingContribution = async (
+    mode: 'add' | 'reduce' | 'set' | 'add_target' | 'reduce_target' | 'set_target'
+  ) => {
+    const isTargetMode = mode === 'add_target' || mode === 'reduce_target' || mode === 'set_target';
+    const rawValue = isTargetMode ? weddingForm.targetAmount : weddingForm.amount;
+    const amount = Number(rawValue);
+    const allowsZero = mode === 'set';
+
+    if (!Number.isFinite(amount) || (allowsZero ? amount < 0 : amount <= 0)) {
+      setWeddingMessage({
+        tone: 'err',
+        text: isTargetMode ? 'Enter a valid target amount.' : 'Enter a valid contribution amount.',
+      });
       return;
     }
     setWeddingBusy(true);
@@ -625,11 +636,20 @@ export function AdminDashboard() {
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok) {
-        setWeddingMessage({ tone: 'ok', text: `New total: ${formatNaira(data.amount)}.` });
-        setWeddingForm((f) => ({ ...f, amount: '' }));
+        const companyName =
+          WEDDING_COMPANIES.find((c) => c.id === weddingForm.company)?.name || weddingForm.company;
+        setWeddingMessage({
+          tone: 'ok',
+          text: isTargetMode
+            ? `${companyName} target updated to ${formatNaira(data.amount)}.`
+            : `${companyName} contribution total updated to ${formatNaira(data.amount)}.`,
+        });
+        setWeddingForm((f) =>
+          isTargetMode ? { ...f, targetAmount: '' } : { ...f, amount: '' }
+        );
         fetchWeddingContributions();
       } else {
-        setWeddingMessage({ tone: 'err', text: data?.message || 'Could not save the contribution.' });
+        setWeddingMessage({ tone: 'err', text: data?.message || 'Could not save the update.' });
       }
     } catch {
       setWeddingMessage({ tone: 'err', text: 'Could not reach the server.' });
@@ -679,7 +699,7 @@ export function AdminDashboard() {
     );
   }, [employmentRequests, employmentSearch]);
 
-  const weddingTotalTarget = WEDDING_GOAL_NGN * weddingContributions.length;
+  const weddingTotalTarget = weddingContributions.reduce((sum, c) => sum + (c.target ?? WEDDING_GOAL_NGN), 0);
   const weddingTotalContributed = weddingContributions.reduce((sum, c) => sum + c.amount, 0);
   const newSuggestionCount = suggestions.filter((item) => item.status === 'new').length;
 
@@ -2257,14 +2277,14 @@ export function AdminDashboard() {
                   <div>
                     <CardTitle>Wedding Contribution Tracker</CardTitle>
                     <CardDescription>
-                      Log company contributions towards the {formatNaira(WEDDING_GOAL_NGN)} per-company wedding-fund goal as
-                      they come in. Updates appear on the public Companies page.
+                      Add or reduce company contributions and adjust each company&apos;s wedding-fund target. Updates appear on the public Companies page.
                     </CardDescription>
                   </div>
                 </div>
               </CardHeader>
               <CardContent className="space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                {/* 1. Contribution Amount Adjustment */}
+                <div className="flex flex-col lg:flex-row lg:items-end gap-3">
                   <div className="flex-1">
                     <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
                       Company
@@ -2274,20 +2294,23 @@ export function AdminDashboard() {
                       onChange={(e) => setWeddingForm((f) => ({ ...f, company: e.target.value }))}
                       className="w-full px-3.5 py-2.5 text-sm rounded-2xl border border-slate-200 bg-white/80 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                     >
-                      {WEDDING_COMPANIES.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
+                      {WEDDING_COMPANIES.map((c) => {
+                        const currentCompany = weddingContributions.find((item) => item.id === c.id);
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({formatNaira(currentCompany?.amount ?? 0)} / {formatNaira(currentCompany?.target ?? WEDDING_GOAL_NGN)})
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                   <div className="flex-1">
                     <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
-                      Amount (₦)
+                      Contribution Amount (₦)
                     </label>
                     <input
                       type="number"
-                      min="1"
+                      min="0"
                       inputMode="numeric"
                       value={weddingForm.amount}
                       onChange={(e) => setWeddingForm((f) => ({ ...f, amount: e.target.value }))}
@@ -2295,7 +2318,7 @@ export function AdminDashboard() {
                       className="w-full px-3.5 py-2.5 text-sm rounded-2xl border border-slate-200 bg-white/80 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                     />
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       variant="emerald"
                       size="md"
@@ -2309,9 +2332,71 @@ export function AdminDashboard() {
                       variant="outline"
                       size="md"
                       disabled={weddingBusy}
+                      onClick={() => submitWeddingContribution('reduce')}
+                      className="text-rose-700 border-rose-200 hover:bg-rose-50"
+                      icon={<Minus className="w-4 h-4" />}
+                    >
+                      Reduce
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="md"
+                      disabled={weddingBusy}
                       onClick={() => submitWeddingContribution('set')}
                     >
                       Set total
+                    </Button>
+                  </div>
+                </div>
+
+                {/* 2. Per-Company Target Adjustment */}
+                <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200/70 flex flex-col lg:flex-row lg:items-end gap-3">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-1.5 mb-1.5">
+                      <Target className="w-3.5 h-3.5 text-amber-700" />
+                      <label className="block text-[11px] font-bold uppercase tracking-wide text-amber-900">
+                        Adjust Company Target Amount (₦)
+                      </label>
+                    </div>
+                    <input
+                      type="number"
+                      min="1"
+                      inputMode="numeric"
+                      value={weddingForm.targetAmount}
+                      onChange={(e) => setWeddingForm((f) => ({ ...f, targetAmount: e.target.value }))}
+                      placeholder={`Current target: ${formatNaira(
+                        weddingContributions.find((c) => c.id === weddingForm.company)?.target ?? WEDDING_GOAL_NGN
+                      )}`}
+                      className="w-full px-3.5 py-2.5 text-sm rounded-2xl border border-amber-200 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="emerald"
+                      size="md"
+                      disabled={weddingBusy}
+                      onClick={() => submitWeddingContribution('add_target')}
+                      icon={<Plus className="w-4 h-4" />}
+                    >
+                      Increase Target
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="md"
+                      disabled={weddingBusy}
+                      onClick={() => submitWeddingContribution('reduce_target')}
+                      className="text-rose-700 border-rose-200 hover:bg-rose-50"
+                      icon={<Minus className="w-4 h-4" />}
+                    >
+                      Reduce Target
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="md"
+                      disabled={weddingBusy}
+                      onClick={() => submitWeddingContribution('set_target')}
+                    >
+                      Set Target
                     </Button>
                   </div>
                 </div>
@@ -2336,17 +2421,20 @@ export function AdminDashboard() {
                     </p>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
-                    {weddingContributions.map((c) => (
-                      <ProgressBar
-                        key={c.id}
-                        value={c.amount}
-                        max={WEDDING_GOAL_NGN}
-                        label={c.name}
-                        sublabel={`${formatNaira(c.amount)} of ${formatNaira(WEDDING_GOAL_NGN)}`}
-                        color="amber"
-                        height="md"
-                      />
-                    ))}
+                    {weddingContributions.map((c) => {
+                      const companyGoal = c.target ?? WEDDING_GOAL_NGN;
+                      return (
+                        <ProgressBar
+                          key={c.id}
+                          value={c.amount}
+                          max={companyGoal}
+                          label={c.name}
+                          sublabel={`${formatNaira(c.amount)} of ${formatNaira(companyGoal)}`}
+                          color="amber"
+                          height="md"
+                        />
+                      );
+                    })}
                   </div>
                 </div>
               </CardContent>
