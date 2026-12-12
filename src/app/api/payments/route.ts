@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import { getSession } from '@/lib/server-auth';
 import {
   ANNUAL_ARREARS_CAP_NGN,
@@ -10,21 +9,15 @@ import {
   monthsElapsedInCycle,
 } from '@/lib/dues-utils';
 import type { DuesScope } from '@/lib/dues-utils';
+import {
+  getPaystackSecretKey,
+  getServiceSupabase,
+  isTestKeyBlocked,
+  recordPaystackTransaction,
+} from '@/lib/paystack-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-const MONTH_LABELS = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
-function getServiceClient() {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceKey) return null;
-  return createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
-}
 
 /**
  * GET /api/payments?nms=NMS/08/123
@@ -44,7 +37,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: false, message: 'NMS number is required' }, { status: 400 });
   }
 
-  const supabase = getServiceClient();
+  const supabase = getServiceSupabase();
   if (!supabase) {
     return NextResponse.json({ ok: false, message: 'Server configuration error' }, { status: 500 });
   }
@@ -100,14 +93,10 @@ export async function GET(request: Request) {
 /**
  * POST /api/payments
  * Verifies a Paystack transaction server-side, then records it in dues_payments.
- * Body: { reference, nms_number, full_name?, company?, purpose: 'dues' | 'goodwill' }
+ * Body: { reference, nms_number?, full_name?, company?, purpose: 'dues' | 'goodwill', scope? }
  */
 export async function POST(request: Request) {
-  // A payment may only be recorded against the caller's own account.
   const session = getSession(request);
-  if (!session) {
-    return NextResponse.json({ ok: false, message: 'Authentication required.' }, { status: 401 });
-  }
 
   let body: any = null;
   try {
@@ -117,24 +106,22 @@ export async function POST(request: Request) {
   }
 
   const reference = (body?.reference || '').toString().trim();
-  const nms = session.role === 'admin'
-    ? (body?.nms_number || body?.nms || '').toString().trim()
-    : session.sub;
+  const bodyNms = (body?.nms_number || body?.nms || '').toString().trim();
+  // Bind to session.sub for non-admin sessions; if session cookie expired during checkout,
+  // recordPaystackTransaction still verifies directly with Paystack and resolves from metadata/email.
+  const nms = session
+    ? (session.role === 'admin' ? (bodyNms || session.sub) : session.sub)
+    : bodyNms;
   const fullName = (body?.full_name || body?.name || '').toString().trim();
   const company = (body?.company || '').toString().trim();
   const purpose: 'dues' | 'goodwill' = body?.purpose === 'goodwill' ? 'goodwill' : 'dues';
-  // Dues are either the ₦2,000 monthly instalment or the ₦20,000 discounted
-  // yearly settlement; anything that is not explicitly "annual" is monthly.
   const scope: DuesScope = body?.scope === 'annual' ? 'annual' : 'monthly';
 
   if (!reference) {
     return NextResponse.json({ ok: false, message: 'Payment reference is required' }, { status: 400 });
   }
-  if (!nms) {
-    return NextResponse.json({ ok: false, message: 'NMS number is required' }, { status: 400 });
-  }
 
-  const secretKey = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+  const secretKey = getPaystackSecretKey();
   if (!secretKey || secretKey.includes('replace_with')) {
     return NextResponse.json(
       {
@@ -147,10 +134,7 @@ export async function POST(request: Request) {
     );
   }
 
-  // Test-mode keys (`sk_test_`) produce synthetic transactions. Never record
-  // them as real payments unless a developer explicitly opts in, so local
-  // gateway testing can't pollute live dues data.
-  if (secretKey.startsWith('sk_test_') && process.env.ALLOW_TEST_PAYMENTS !== 'true') {
+  if (isTestKeyBlocked(secretKey)) {
     return NextResponse.json(
       {
         ok: false,
@@ -186,70 +170,25 @@ export async function POST(request: Request) {
     );
   }
 
-  const txn = verification?.data;
-  if (txn?.status !== 'success') {
-    return NextResponse.json(
-      { ok: false, message: `Payment was not successful (status: ${txn?.status || 'unknown'}).` },
-      { status: 400 }
-    );
-  }
-
-  const amountNgn = Number(txn.amount || 0) / 100; // Paystack amounts are in kobo
-  const referenceFromGateway: string = txn.reference || reference;
-  const now = new Date();
-
-  const supabase = getServiceClient();
+  const supabase = getServiceSupabase();
   if (!supabase) {
     return NextResponse.json({ ok: false, message: 'Server configuration error' }, { status: 500 });
   }
 
-  // 2) Idempotency — never record the same reference twice.
-  const { data: existing } = await supabase
-    .from('dues_payments')
-    .select('id')
-    .eq('reference', referenceFromGateway)
-    .maybeSingle();
+  const recorded = await recordPaystackTransaction(supabase, verification?.data, {
+    nmsNumber: nms || undefined,
+    fullName: fullName || undefined,
+    company: company || undefined,
+    purpose,
+    scope,
+  });
 
-  if (existing?.id) {
-    return NextResponse.json({ ok: true, duplicate: true, amount_ngn: amountNgn, reference: referenceFromGateway, purpose, scope });
-  }
-
-  // 3) Record the payment.
-  const notes =
-    purpose === 'goodwill'
-      ? 'Goodwill Donation'
-      : scope === 'annual'
-        ? `Annual Dues ${now.getFullYear()} (Discounted Yearly)`
-        : `Monthly Dues ${now.getFullYear()} - ${MONTH_LABELS[now.getMonth()]}`;
-  const insertPayload = {
-    nms_number: nms,
-    full_name: fullName || null,
-    company: company || null,
-    amount_ngn: amountNgn,
-    payment_year: now.getFullYear(),
-    payment_month: now.getMonth() + 1,
-    paid_at: now.toISOString(),
-    payment_method: 'Paystack',
-    reference: referenceFromGateway,
-    notes,
-  };
-
-  const { error: insertError } = await supabase.from('dues_payments').insert(insertPayload);
-
-  if (insertError) {
-    console.warn('Failed to record payment:', insertError.message);
+  if (!recorded.ok) {
     return NextResponse.json(
-      { ok: false, message: 'Payment verified but could not be saved. Please contact the secretariat with your reference: ' + referenceFromGateway },
-      { status: 500 }
+      { ok: false, message: recorded.message || 'Could not record payment.' },
+      { status: recorded.unmatched ? 400 : 500 }
     );
   }
 
-  return NextResponse.json({
-    ok: true,
-    amount_ngn: amountNgn,
-    reference: referenceFromGateway,
-    purpose,
-    scope,
-    notes,
-  });
+  return NextResponse.json(recorded);
 }

@@ -205,6 +205,12 @@ export function AdminDashboard() {
   const [duesPayersLoading, setDuesPayersLoading] = useState(false);
   const [duesPayersSearch, setDuesPayersSearch] = useState('');
 
+  // Paystack reconciliation / sync state
+  const [paystackRefInput, setPaystackRefInput] = useState('');
+  const [paystackNmsInput, setPaystackNmsInput] = useState('');
+  const [paystackSyncBusy, setPaystackSyncBusy] = useState(false);
+  const [paystackSyncMessage, setPaystackSyncMessage] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+
   // Employment requests state
   const [employmentRequests, setEmploymentRequests] = useState<any[]>([]);
   const [employmentLoading, setEmploymentLoading] = useState(false);
@@ -608,6 +614,66 @@ export function AdminDashboard() {
       setDuesMessage({ tone: 'err', text: 'Could not reach the server.' });
     } finally {
       setDuesBusy(null);
+    }
+  };
+
+  const handleSyncPaystack = async (singleRef: boolean) => {
+    const reference = singleRef ? paystackRefInput.trim() : '';
+    if (singleRef && !reference) {
+      setPaystackSyncMessage({ tone: 'err', text: 'Enter the Paystack transaction reference from the receipt.' });
+      return;
+    }
+    setPaystackSyncBusy(true);
+    setPaystackSyncMessage(null);
+    try {
+      const res = await fetch('/api/admin/dues/sync-paystack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          singleRef
+            ? { reference, nms_number: paystackNmsInput.trim() || undefined }
+            : {}
+        ),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        if (singleRef) {
+          const r = data.result;
+          if (r?.duplicate) {
+            setPaystackSyncMessage({
+              tone: 'ok',
+              text: `Reference ${r.reference} (${formatNaira(r.amount_ngn || 0)}) was already recorded on the dashboard.`,
+            });
+          } else {
+            setPaystackSyncMessage({
+              tone: 'ok',
+              text: `Recorded ${formatNaira(r?.amount_ngn || 0)} for ${r?.full_name || r?.nms_number || 'member'} (Ref: ${r?.reference}).`,
+            });
+            setPaystackRefInput('');
+            setPaystackNmsInput('');
+          }
+        } else {
+          const imported = Number(data.importedCount) || 0;
+          const already = Number(data.alreadyRecordedCount) || 0;
+          const unmatched = Number(data.unmatchedCount) || 0;
+          let summary = `Paystack sync complete: ${imported} new payment${imported !== 1 ? 's' : ''} imported, ${already} already on record.`;
+          if (unmatched > 0 && Array.isArray(data.unmatched)) {
+            const refs = data.unmatched.map((u: any) => `${u.reference} (${u.email || 'no email'})`).join(', ');
+            summary += ` ${unmatched} unmatched (${refs}) — verify by reference with their NMS number.`;
+          }
+          setPaystackSyncMessage({ tone: 'ok', text: summary });
+        }
+        await Promise.all([fetchDuesPayers(), fetchMembers()]);
+      } else {
+        setPaystackSyncMessage({
+          tone: 'err',
+          text: data?.message || 'Could not verify Paystack transactions.',
+        });
+      }
+    } catch {
+      setPaystackSyncMessage({ tone: 'err', text: 'Could not reach the server.' });
+    } finally {
+      setPaystackSyncBusy(false);
     }
   };
 
@@ -2014,6 +2080,87 @@ export function AdminDashboard() {
                         </div>
                       </article>
                     ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* PAYSTACK RECONCILIATION & SYNC CARD */}
+          {activeAdminSection === 'dues' && (
+            <Card hoverEffect variant="glass">
+              <CardHeader>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-2xl bg-sky-100 text-sky-800 shadow-apple-sm flex items-center justify-center">
+                      <RefreshCw className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <CardTitle>Paystack Payment Sync &amp; Receipt Verification</CardTitle>
+                      <CardDescription>
+                        If a member paid via Paystack and received a receipt but it has not reflected yet, sync recent Paystack transactions or verify their receipt reference directly.
+                      </CardDescription>
+                    </div>
+                  </div>
+                  <Button
+                    variant="emerald"
+                    size="sm"
+                    disabled={paystackSyncBusy}
+                    onClick={() => handleSyncPaystack(false)}
+                    icon={<RefreshCw className={`w-4 h-4 ${paystackSyncBusy ? 'animate-spin' : ''}`} />}
+                    className="shrink-0"
+                  >
+                    {paystackSyncBusy ? 'Syncing…' : 'Sync Recent Paystack Payments'}
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-5">
+                    <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+                      Paystack Receipt Reference
+                    </label>
+                    <input
+                      type="text"
+                      value={paystackRefInput}
+                      onChange={(e) => setPaystackRefInput(e.target.value)}
+                      placeholder="e.g. NMS08-DUES-... or T123456789"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-2xl border border-slate-200 bg-white/80 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+                      NMS Number (Optional if email differs)
+                    </label>
+                    <input
+                      type="text"
+                      value={paystackNmsInput}
+                      onChange={(e) => setPaystackNmsInput(e.target.value)}
+                      placeholder="e.g. NMS/08/1234"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-2xl border border-slate-200 bg-white/80 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <Button
+                      variant="outline"
+                      size="md"
+                      disabled={paystackSyncBusy}
+                      onClick={() => handleSyncPaystack(true)}
+                      className="w-full justify-center"
+                    >
+                      Verify Reference
+                    </Button>
+                  </div>
+                </div>
+
+                {paystackSyncMessage && (
+                  <div
+                    className={`text-xs font-medium px-4 py-2.5 rounded-2xl border ${paystackSyncMessage.tone === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                      }`}
+                  >
+                    {paystackSyncMessage.text}
                   </div>
                 )}
               </CardContent>

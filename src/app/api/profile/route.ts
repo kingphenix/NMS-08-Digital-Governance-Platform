@@ -88,6 +88,23 @@ function getSupabase() {
   return createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
 }
 
+function stripSecrets(row: any) {
+  if (!row || typeof row !== 'object') return row;
+  const { password_hash: _pw, ...safe } = row;
+  return safe;
+}
+
+function extractMissingColumn(message?: string): string | null {
+  if (!message) return null;
+  // PostgREST: "Could not find the 'home_cell' column of 'member_profiles' in the schema cache"
+  const m1 = message.match(/Could not find the '([^']+)' column/i);
+  if (m1) return m1[1];
+  // Postgres: 'column "home_cell" of relation "member_profiles" does not exist'
+  const m2 = message.match(/column "([^"]+)" of relation/i);
+  if (m2) return m2[1];
+  return null;
+}
+
 export async function GET(request: Request) {
   const session = getSession(request);
   const { searchParams } = new URL(request.url);
@@ -123,11 +140,25 @@ export async function GET(request: Request) {
     error = fallback.error;
   }
 
+  // If a newer optional column (like home_cell or avatar_url) doesn't exist yet in DB,
+  // fall back to select('*') and strip sensitive columns so the member's profile still loads.
+  if (error) {
+    const starRes = await supabase
+      .from('member_profiles')
+      .select('*')
+      .ilike('nms_number', canonical)
+      .maybeSingle();
+    if (!starRes.error && starRes.data) {
+      data = stripSecrets(starRes.data);
+      error = null;
+    }
+  }
+
   if (error || !data) {
     return NextResponse.json({ ok: false, message: 'Profile not found' }, { status: 404 });
   }
 
-  return NextResponse.json({ ok: true, profile: data });
+  return NextResponse.json({ ok: true, profile: stripSecrets(data) });
 }
 
 export async function PATCH(request: Request) {
@@ -155,7 +186,11 @@ export async function PATCH(request: Request) {
     const updateData: Record<string, any> = { updated_at: new Date().toISOString() };
     for (const field of EDITABLE_PROFILE_FIELDS) {
       if (body && Object.prototype.hasOwnProperty.call(body, field) && body[field] !== undefined) {
-        updateData[field] = body[field];
+        if (field === 'dob' && body[field] === '') {
+          updateData[field] = null;
+        } else {
+          updateData[field] = body[field];
+        }
       }
     }
 
@@ -166,35 +201,57 @@ export async function PATCH(request: Request) {
 
     try {
       const canonical = normalizeNms(nmsQuery) || nmsQuery.trim().toUpperCase();
+      const payload = { ...updateData };
 
-      let { data, error } = await supabase
-        .from('member_profiles')
-        .update(updateData)
-        .ilike('nms_number', canonical)
-        .select(SAFE_PROFILE_COLUMNS)
-        .maybeSingle();
+      let data: any = null;
+      let error: any = null;
 
-      if (!data && canonical !== nmsQuery) {
-        const fallback = await supabase
+      // Retry loop: if an optional column doesn't exist in the live DB schema,
+      // drop only that column so the rest of the member's details still save.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        let res = await supabase
           .from('member_profiles')
-          .update(updateData)
-          .ilike('nms_number', nmsQuery)
-          .select(SAFE_PROFILE_COLUMNS)
+          .update(payload)
+          .ilike('nms_number', canonical)
+          .select('*')
           .maybeSingle();
-        if (fallback.data) {
-          data = fallback.data;
-          error = null;
+
+        if (!res.data && !res.error && canonical !== nmsQuery) {
+          res = await supabase
+            .from('member_profiles')
+            .update(payload)
+            .ilike('nms_number', nmsQuery)
+            .select('*')
+            .maybeSingle();
         }
+
+        data = res.data;
+        error = res.error;
+
+        if (!error) break;
+        const missingCol = extractMissingColumn(error.message);
+        if (missingCol && Object.prototype.hasOwnProperty.call(payload, missingCol)) {
+          delete payload[missingCol];
+          continue;
+        }
+        break;
       }
 
       if (error) {
-        console.warn('Supabase profile update warning:', error.message);
-        return NextResponse.json({ ok: true, profile: updateData, notice: error.message });
+        console.error('Supabase profile update failed:', error.message);
+        return NextResponse.json(
+          { ok: false, message: `Could not save profile to database: ${error.message}` },
+          { status: 500 }
+        );
       }
-      return NextResponse.json({ ok: true, profile: data || updateData });
+
+      return NextResponse.json({ ok: true, profile: stripSecrets(data) || payload });
     } catch (err: any) {
-      console.warn('Supabase update execution error:', err?.message);
-      return NextResponse.json({ ok: true, profile: updateData, notice: err?.message });
+      console.error('Supabase update execution error:', err?.message);
+      return NextResponse.json(
+        { ok: false, message: err?.message || 'Could not save profile to database.' },
+        { status: 500 }
+      );
     }
   } catch (err: any) {
     return NextResponse.json({ ok: false, message: err?.message || 'Update failed' }, { status: 500 });

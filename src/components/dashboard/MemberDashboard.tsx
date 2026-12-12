@@ -255,8 +255,8 @@ export function MemberDashboard() {
   const [duesStatus, setDuesStatus] = useState({
     duesPaid: false,
     duesPaidAmount: 0,
-    // Instalments accrued since the cycle opened in November 2026 (₦2,000/month, capped ₦24,000).
-    duesOutstanding: accruedArrearsNgn(),
+    // Populated on client mount / API fetch to avoid SSR timezone hydration mismatch.
+    duesOutstanding: 0,
     goodwillTotal: 0,
   });
   const [profileEditForm, setProfileEditForm] = useState({
@@ -292,9 +292,23 @@ export function MemberDashboard() {
     complianceRate: 0,
     targetDues: 0,
   });
-  const [companyCounts, setCompanyCounts] = useState<Record<string, number>>(() =>
-    getRegisteredCountsFromStorage()
-  );
+  const [companyCounts, setCompanyCounts] = useState<Record<string, number>>({
+    alpha: 0,
+    bravo: 0,
+    charlie: 0,
+    delta: 0,
+    echo: 0,
+    foxtrot: 0,
+    golf: 0,
+  });
+
+  useEffect(() => {
+    setCompanyCounts(getRegisteredCountsFromStorage());
+    setDuesStatus((prev) => ({
+      ...prev,
+      duesOutstanding: prev.duesPaid ? 0 : accruedArrearsNgn(),
+    }));
+  }, []);
   const [companyCompliance, setCompanyCompliance] = useState<Record<string, number>>({});
   // Dynamic user profile state (hydrated from session, localStorage and Supabase)
   const [profile, setProfile] = useState({
@@ -2518,7 +2532,7 @@ export function MemberDashboard() {
             </CardHeader>
 
             <CardContent className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-4">
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1">
                   <span className="text-[11px] font-semibold text-slate-500 uppercase">2026 Dues Outstanding</span>
                   <div className="flex items-center justify-between">
@@ -2532,24 +2546,16 @@ export function MemberDashboard() {
                       ? 'Settled for 2026'
                       : `${formatNaira(MONTHLY_DUES_NGN)}/month • max ${formatNaira(ANNUAL_ARREARS_CAP_NGN)} per year`}
                   </p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-500 uppercase">Welfare Fund Levy</span>
-                  <div className="flex items-center justify-between">
-                    <span className="text-lg font-bold text-slate-900">₦0</span>
-                    <Badge variant="amber" size="sm">UNPAID</Badge>
-                  </div>
-                  <p className="text-[11px] text-slate-400">No payment recorded yet</p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-500 uppercase">Reunion Gala Levy</span>
-                  <div className="flex items-center justify-between">
-                    <span className="text-lg font-bold text-slate-900">₦0</span>
-                    <Badge variant="amber" size="sm">UNPAID</Badge>
-                  </div>
-                  <p className="text-[11px] text-slate-400">No payment recorded yet</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentResult(null);
+                      setShowDuesModal(true);
+                    }}
+                    className="inline-flex items-center gap-1 pt-1 text-xs font-bold text-emerald-700 hover:text-emerald-900 underline underline-offset-2 cursor-pointer"
+                  >
+                    {duesStatus.duesPaid ? 'Pay Advance / Make Payment →' : 'Click here to pay dues →'}
+                  </button>
                 </div>
               </div>
 
@@ -2573,13 +2579,27 @@ export function MemberDashboard() {
                   color="emerald"
                   height="lg"
                 />
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Dues are {formatNaira(MONTHLY_DUES_NGN)} monthly and are counted from November 2026 (earlier months are
-                  waived). Settling the full year in one payment costs{' '}
-                  <span className="font-semibold text-emerald-700">{formatNaira(ANNUAL_DISCOUNT_NGN)}</span> instead of{' '}
-                  {formatNaira(ANNUAL_ARREARS_CAP_NGN)} — a saving of{' '}
-                  {formatNaira(ANNUAL_ARREARS_CAP_NGN - ANNUAL_DISCOUNT_NGN)}.
-                </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Dues are {formatNaira(MONTHLY_DUES_NGN)} monthly and are counted from November 2026 (earlier months are
+                    waived). Settling the full year in one payment costs{' '}
+                    <span className="font-semibold text-emerald-700">{formatNaira(ANNUAL_DISCOUNT_NGN)}</span> instead of{' '}
+                    {formatNaira(ANNUAL_ARREARS_CAP_NGN)} — a saving of{' '}
+                    {formatNaira(ANNUAL_ARREARS_CAP_NGN - ANNUAL_DISCOUNT_NGN)}.
+                  </p>
+                  <Button
+                    variant="emerald"
+                    size="sm"
+                    className="shrink-0"
+                    icon={<CreditCard className="w-4 h-4" />}
+                    onClick={() => {
+                      setPaymentResult(null);
+                      setShowDuesModal(true);
+                    }}
+                  >
+                    {duesStatus.duesPaid ? 'Make a Dues Payment' : 'Pay Dues Now'}
+                  </Button>
+                </div>
               </div>
             </CardContent>
           </Card>

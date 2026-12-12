@@ -51,6 +51,7 @@ function matchMonthDay(dob?: string, monthDay?: { month: string; day: string }):
 }
 
 export function Ticker() {
+  const [mounted, setMounted] = useState(false);
   const [adminBroadcasts, setAdminBroadcasts] = useState<Announcement[]>([]);
   const [apiBirthdays, setApiBirthdays] = useState<BirthdayPerson[]>([]);
 
@@ -95,6 +96,7 @@ export function Ticker() {
   };
 
   useEffect(() => {
+    setMounted(true);
     fetchTickerData();
 
     // Listen to custom cross-tab / cross-component broadcast events
@@ -112,12 +114,12 @@ export function Ticker() {
   }, []);
 
   const messages = useMemo<string[]>(() => {
-    const today = getTodayMonthDay();
+    const today = mounted ? getTodayMonthDay() : null;
     const birthdayPeople: BirthdayPerson[] = [];
     const seenNames = new Set<string>();
 
     const addPerson = (name?: string, company?: string, dob?: string) => {
-      if (!name || seenNames.has(name.toLowerCase())) return;
+      if (!name || !today || seenNames.has(name.toLowerCase())) return;
       if (matchMonthDay(dob, today)) {
         seenNames.add(name.toLowerCase());
         birthdayPeople.push({
@@ -127,8 +129,8 @@ export function Ticker() {
       }
     };
 
-    // Check logged-in user profile in session
-    if (typeof window !== 'undefined') {
+    // Check logged-in user profile in session (client-only after mount to prevent hydration mismatch)
+    if (mounted) {
       try {
         const sessionProfile = sessionStorage.getItem('nms08_current_profile');
         if (sessionProfile) {
@@ -183,7 +185,7 @@ export function Ticker() {
       ...broadcastMessages,
       ...generalNotices,
     ];
-  }, [apiBirthdays, adminBroadcasts]);
+  }, [mounted, apiBirthdays, adminBroadcasts]);
 
   // Duplicate for smooth seamless marquee looping
   const doubled = useMemo(() => [...messages, ...messages], [messages]);
