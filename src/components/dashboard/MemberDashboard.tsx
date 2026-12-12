@@ -429,6 +429,20 @@ export function MemberDashboard() {
               dbP.state_of_residence || savedData?.state_of_residence || savedData?.stateOfResidence
             );
 
+            // Keep browser storage in sync with authoritative database profile
+            try {
+              const syncedStorage = {
+                ...(savedData || {}),
+                ...dbP,
+                name: dbP.full_name || savedData?.full_name || savedData?.name || '',
+                nmsNo: dbP.nms_number || savedData?.nms_number || savedData?.nmsNo || '',
+                homeCell: dbP.home_cell || savedData?.home_cell || savedData?.homeCell || computedChapter.name,
+                avatarUrl: cachedAvatar || dbP.avatar_url || savedData?.avatar_url || savedData?.avatarUrl || '',
+              };
+              sessionStorage.setItem('nms08_current_profile', JSON.stringify(syncedStorage));
+              localStorage.setItem('nms08_current_profile', JSON.stringify(syncedStorage));
+            } catch {}
+
             setProfile((prev) => {
               const effectiveCompany = dbP.company || savedData?.company || prev.company;
               return {
@@ -856,7 +870,7 @@ export function MemberDashboard() {
       } catch {}
 
       if (profile.nmsNo) {
-        await fetch('/api/profile', {
+        const saveRes = await fetch('/api/profile', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -884,6 +898,31 @@ export function MemberDashboard() {
             next_of_kin_phone: profileEditForm.nextOfKinPhone,
           }),
         });
+        const saveJson = await saveRes.json().catch(() => null);
+        if (!saveRes.ok || !saveJson?.ok) {
+          setPhotoToastMessage(saveJson?.message || 'Could not save particulars to server. Please try again.');
+          setShowPhotoToast(true);
+          setTimeout(() => setShowPhotoToast(false), 5000);
+          return;
+        }
+        if (saveJson?.profile) {
+          try {
+            const syncToStorage = (storage: Storage) => {
+              const raw = storage.getItem('nms08_current_profile');
+              const base = raw ? JSON.parse(raw) : {};
+              const merged = {
+                ...base,
+                ...saveJson.profile,
+                name: saveJson.profile.full_name || base.name,
+                nmsNo: saveJson.profile.nms_number || base.nmsNo,
+                homeCell: saveJson.profile.home_cell || base.homeCell,
+              };
+              storage.setItem('nms08_current_profile', JSON.stringify(merged));
+            };
+            syncToStorage(sessionStorage);
+            syncToStorage(localStorage);
+          } catch {}
+        }
       }
 
       if (profileEditForm.company && profileEditForm.company !== profile.company) {
@@ -1235,7 +1274,7 @@ export function MemberDashboard() {
   // ---------- Dues & Goodwill payments (Paystack) ----------
   const refreshDuesStatus = useCallback(async () => {
     const nms = profile.nmsNo;
-    if (!nms || !/^NMS/i.test(nms)) return;
+    if (!nms || nms.includes('----')) return;
     try {
       const res = await fetch(`/api/payments?nms=${encodeURIComponent(nms)}`, { cache: 'no-store' });
       const data = await res.json();

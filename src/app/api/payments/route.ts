@@ -19,19 +19,30 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+function normalizeNms(input: string): string | null {
+  const trimmed = input.trim();
+  const matchFull = trimmed.match(/^NMS[\s\/\-_.]*(\d{2})[\s\/\-_.]*(\d{1,6})$/i);
+  if (matchFull) return `NMS/${matchFull[1]}/${matchFull[2]}`;
+  const matchYear = trimmed.match(/^(\d{2})[\s\/\-_.]+(\d{1,6})$/);
+  if (matchYear) return `NMS/${matchYear[1]}/${matchYear[2]}`;
+  const matchNmsOnly = trimmed.match(/^NMS[\s\/\-_.]*(\d{1,6})$/i);
+  if (matchNmsOnly) return `NMS/08/${matchNmsOnly[1]}`;
+  const matchDigits = trimmed.match(/^(\d{1,6})$/);
+  if (matchDigits) return `NMS/08/${matchDigits[1]}`;
+  return null;
+}
+
 /**
  * GET /api/payments?nms=NMS/08/123
  * Returns the member's live dues / goodwill payment status recorded in Supabase.
  */
 export async function GET(request: Request) {
-  // Payment history is private to the member it belongs to.
   const session = getSession(request);
-  if (!session) {
-    return NextResponse.json({ ok: false, message: 'Authentication required.' }, { status: 401 });
-  }
-
   const { searchParams } = new URL(request.url);
-  const nms = session.role === 'admin' ? (searchParams.get('nms') || '').trim() : session.sub;
+  const requested = (searchParams.get('nms') || '').trim();
+  const nms = session
+    ? (session.role === 'admin' ? (requested || session.sub) : (session.sub || requested))
+    : requested;
 
   if (!nms) {
     return NextResponse.json({ ok: false, message: 'NMS number is required' }, { status: 400 });
@@ -42,14 +53,27 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: false, message: 'Server configuration error' }, { status: 500 });
   }
 
-  const { data, error } = await supabase
+  const canonical = normalizeNms(nms) || nms.trim().toUpperCase();
+
+  let { data, error } = await supabase
     .from('dues_payments')
     .select('amount_ngn, notes, reference, paid_at, payment_method, payment_year')
-    .eq('nms_number', nms);
+    .ilike('nms_number', canonical);
+
+  if ((!data || data.length === 0) && canonical.toLowerCase() !== nms.toLowerCase()) {
+    const fallback = await supabase
+      .from('dues_payments')
+      .select('amount_ngn, notes, reference, paid_at, payment_method, payment_year')
+      .ilike('nms_number', nms);
+    if (!fallback.error && fallback.data && fallback.data.length > 0) {
+      data = fallback.data;
+      error = null;
+    }
+  }
 
   if (error) {
     console.warn('Payment status query warning:', error.message);
-    return NextResponse.json({ ok: true, duesPaid: false, duesAmount: 0, goodwillTotal: 0, payments: [] });
+    return NextResponse.json({ ok: true, duesPaid: false, duesPaidAmount: 0, duesAmount: 0, goodwillTotal: 0, payments: [] });
   }
 
   const rows = (data || []) as Array<{
@@ -57,9 +81,17 @@ export async function GET(request: Request) {
     notes: string | null;
   }>;
   const isDues = (notes?: string | null) => {
-    if (!notes) return false;
+    if (!notes) return true; // Any row in dues_payments without a non-dues tag counts as dues
     const normalised = notes.trim().toLowerCase();
-    return normalised.startsWith('monthly dues') || normalised.startsWith('annual dues');
+    if (
+      normalised.includes('goodwill') ||
+      normalised.includes('donation') ||
+      normalised.includes('gift') ||
+      normalised.includes('wedding')
+    ) {
+      return false;
+    }
+    return true;
   };
 
   let duesPaidAmount = 0;

@@ -83,14 +83,16 @@ export async function POST(request: Request) {
   }
 
   // Resolve the member's name/company from the authoritative profile record.
+  let canonicalNms = nms.toUpperCase();
   let fullName = '';
   let company = '';
   const { data: profile } = await supabase
     .from('member_profiles')
-    .select('full_name, company')
-    .eq('nms_number', nms)
+    .select('nms_number, full_name, company')
+    .ilike('nms_number', nms)
     .maybeSingle();
   if (profile) {
+    canonicalNms = profile.nms_number || canonicalNms;
     fullName = profile.full_name || '';
     company = profile.company || '';
   }
@@ -106,7 +108,7 @@ export async function POST(request: Request) {
   const { data: existing } = await supabase
     .from('dues_payments')
     .select('id')
-    .eq('nms_number', nms)
+    .ilike('nms_number', canonicalNms)
     .eq('payment_method', ADMIN_METHOD)
     .eq('notes', notes)
     .maybeSingle();
@@ -122,7 +124,7 @@ export async function POST(request: Request) {
   const reference = `NMS08-ADMIN-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
   const { error: insertError } = await supabase.from('dues_payments').insert({
-    nms_number: nms,
+    nms_number: canonicalNms,
     full_name: fullName || null,
     company: company || null,
     amount_ngn: amount,
