@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { getSession } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 
@@ -181,11 +182,19 @@ function getSupabase() {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
-/** GET /api/reports — list all published reports (or all for admin) */
+/** GET /api/reports — list all published reports (registered members & admins only) */
 export async function GET(request: Request) {
+  const session = getSession(request);
+  if (!session) {
+    return NextResponse.json(
+      { ok: false, message: 'Authentication required. Only registered members can access financial reports.' },
+      { status: 401 }
+    );
+  }
+
   const supabase = getSupabase();
   const { searchParams } = new URL(request.url);
-  const admin = searchParams.get('admin') === 'true';
+  const admin = searchParams.get('admin') === 'true' && session.role === 'admin';
   const id = searchParams.get('id');
 
   if (!supabase) {

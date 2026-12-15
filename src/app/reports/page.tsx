@@ -21,6 +21,7 @@ import {
   BookOpen,
   PiggyBank,
   Scale,
+  Lock,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
@@ -172,34 +173,109 @@ function BarSegment({ label, value, max, color }: { label: string; value: number
 }
 
 export default function ReportsPage() {
-  const [reports, setReports] = useState<FinancialReport[]>([AUTHENTIC_REPORT]);
-  const [selectedId, setSelectedId] = useState<string | null>(AUTHENTIC_REPORT.id);
-  const [loading, setLoading] = useState(false);
+  const [isAuthed, setIsAuthed] = useState<boolean | null>(null);
+  const [reports, setReports] = useState<FinancialReport[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
   useEffect(() => {
-    fetch('/api/reports')
-      .then((r) => r.json())
+    let active = true;
+    const hasLocalAuth =
+      typeof window !== 'undefined' &&
+      (sessionStorage.getItem('nms08_member_authed') === 'true' ||
+        sessionStorage.getItem('nms08_admin_authed') === 'true' ||
+        Boolean(sessionStorage.getItem('nms08_current_profile')));
+
+    if (!hasLocalAuth) {
+      setIsAuthed(false);
+      setLoading(false);
+      return;
+    }
+
+    fetch('/api/reports', { cache: 'no-store' })
+      .then(async (r) => {
+        if (r.status === 401 || r.status === 403) {
+          if (active) {
+            setIsAuthed(false);
+            setReports([]);
+            setLoading(false);
+          }
+          return null;
+        }
+        return r.json();
+      })
       .then((d) => {
+        if (!active || !d) return;
         if (d.ok && Array.isArray(d.reports) && d.reports.length > 0) {
+          setIsAuthed(true);
           setReports(d.reports);
           setSelectedId((prev) => (d.reports.some((r: any) => r.id === prev) ? prev : d.reports[0].id));
+        } else if (d.ok) {
+          setIsAuthed(true);
+          setReports([AUTHENTIC_REPORT]);
+          setSelectedId(AUTHENTIC_REPORT.id);
+        } else {
+          setIsAuthed(false);
         }
       })
       .catch(() => {
-        // Fallback to AUTHENTIC_REPORT
+        if (active) {
+          setIsAuthed(false);
+          setReports([]);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const report = reports.find((r) => r.id === selectedId) ?? null;
 
-  if (loading) {
+  if (loading || isAuthed === null) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center space-y-3">
           <div className="w-10 h-10 border-3 border-emerald-200 border-t-emerald-600 rounded-full animate-spin mx-auto" />
-          <p className="text-sm text-slate-500 font-medium">Loading reports...</p>
+          <p className="text-sm text-slate-500 font-medium">Verifying member access...</p>
         </div>
+      </div>
+    );
+  }
+
+  if (isAuthed === false) {
+    return (
+      <div className="max-w-2xl mx-auto py-16 px-4">
+        <Card variant="glass" className="p-8 sm:p-12 text-center space-y-6 rounded-3xl border border-slate-200 shadow-apple-md">
+          <div className="w-20 h-20 mx-auto rounded-3xl bg-emerald-900/10 border border-emerald-900/20 flex items-center justify-center">
+            <Lock className="w-9 h-9 text-emerald-700" />
+          </div>
+          <div className="space-y-2">
+            <Badge variant="emerald" size="sm">Registered Members Only</Badge>
+            <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+              Member Authentication Required
+            </h2>
+            <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+              Financial Accountability Reports contain confidential set treasury figures and are restricted to registered NMS Class of 2008 Ex-Boys. Please sign in to view.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+            <Link href="/login">
+              <Button variant="emerald" className="w-full sm:w-auto">
+                Sign In to View Reports
+              </Button>
+            </Link>
+            <Link href="/register">
+              <Button variant="outline" className="w-full sm:w-auto">
+                Register / Claim Account
+              </Button>
+            </Link>
+          </div>
+        </Card>
       </div>
     );
   }
