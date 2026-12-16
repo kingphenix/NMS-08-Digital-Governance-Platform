@@ -208,6 +208,7 @@ export function UpcomingEventsSection() {
                       src={evt.flyer_static}
                       alt={evt.title}
                       fill
+                      sizes="(max-width: 768px) 100vw, 33vw"
                       className="object-cover object-top group-hover:scale-105 transition-transform duration-500"
                     />
                   ) : evt.image_url ? (
@@ -215,6 +216,7 @@ export function UpcomingEventsSection() {
                       src={evt.image_url}
                       alt={evt.title}
                       fill
+                      sizes="(max-width: 768px) 100vw, 33vw"
                       className="object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                   ) : (

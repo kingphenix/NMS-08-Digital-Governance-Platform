@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/Button';
 import { LEADERSHIP_LIST } from '@/lib/mock-data';
 import { CompanyShowcasePreview } from '@/components/companies/CompanyShowcasePreview';
 import { UpcomingEventsSection } from '@/components/home/UpcomingEventsSection';
+import { WelfareReserveStat } from '@/components/home/WelfareReserveStat';
 
 export default function HomePage() {
   const president = LEADERSHIP_LIST[0];
@@ -75,10 +76,7 @@ export default function HomePage() {
                 <span className="font-extrabold text-lg text-slate-900 block">246</span>
                 <span className="text-slate-500 font-medium">Official Roster Ex-Boys</span>
               </div>
-              <div>
-                <span className="font-extrabold text-lg text-emerald-700 block">₦24.8M</span>
-                <span className="text-slate-500 font-medium">Welfare Reserve</span>
-              </div>
+              <WelfareReserveStat />
               <div>
                 <span className="font-extrabold text-lg text-slate-900 block">7</span>
                 <span className="text-slate-500 font-medium">Military Companies</span>

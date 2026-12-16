@@ -211,6 +211,12 @@ export function AdminDashboard() {
   const [paystackSyncBusy, setPaystackSyncBusy] = useState(false);
   const [paystackSyncMessage, setPaystackSyncMessage] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
+  // Home page Welfare Reserve figure
+  const [welfareReserveAmount, setWelfareReserveAmount] = useState<number>(0);
+  const [welfareReserveInput, setWelfareReserveInput] = useState('');
+  const [welfareReserveBusy, setWelfareReserveBusy] = useState(false);
+  const [welfareReserveMessage, setWelfareReserveMessage] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+
   // Employment requests state
   const [employmentRequests, setEmploymentRequests] = useState<any[]>([]);
   const [employmentLoading, setEmploymentLoading] = useState(false);
@@ -677,6 +683,51 @@ export function AdminDashboard() {
     }
   };
 
+  const fetchWelfareReserve = async () => {
+    try {
+      const res = await fetch('/api/welfare-reserve', { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok && typeof data.amount === 'number') {
+        setWelfareReserveAmount(data.amount);
+      }
+    } catch {}
+  };
+
+  const submitWelfareReserve = async (mode: 'set' | 'add' | 'reduce') => {
+    const amount = Number(welfareReserveInput);
+    if (!Number.isFinite(amount) || (mode === 'set' ? amount < 0 : amount <= 0)) {
+      setWelfareReserveMessage({ tone: 'err', text: 'Enter a valid Welfare Reserve amount.' });
+      return;
+    }
+    setWelfareReserveBusy(true);
+    setWelfareReserveMessage(null);
+    try {
+      const res = await fetch('/api/welfare-reserve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount, mode }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        setWelfareReserveAmount(data.amount);
+        setWelfareReserveInput('');
+        setWelfareReserveMessage({
+          tone: 'ok',
+          text: `Home page Welfare Reserve updated to ${formatNaira(data.amount)}.`,
+        });
+      } else {
+        setWelfareReserveMessage({
+          tone: 'err',
+          text: data?.message || 'Could not update Welfare Reserve.',
+        });
+      }
+    } catch {
+      setWelfareReserveMessage({ tone: 'err', text: 'Could not reach the server.' });
+    } finally {
+      setWelfareReserveBusy(false);
+    }
+  };
+
   const submitWeddingContribution = async (
     mode: 'add' | 'reduce' | 'set' | 'add_target' | 'reduce_target' | 'set_target'
   ) => {
@@ -778,6 +829,7 @@ export function AdminDashboard() {
     fetchDuesPayers();
     fetchEmploymentRequests();
     fetchWeddingContributions();
+    fetchWelfareReserve();
     fetchSuggestions();
 
     const handleUpdate = () => {
@@ -2080,6 +2132,93 @@ export function AdminDashboard() {
                         </div>
                       </article>
                     ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* HOME PAGE WELFARE RESERVE FIGURE CARD */}
+          {activeAdminSection === 'dues' && (
+            <Card hoverEffect variant="glass">
+              <CardHeader>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-2xl bg-emerald-100 text-emerald-800 shadow-apple-sm flex items-center justify-center">
+                      <Heart className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <CardTitle>Home Page Welfare Reserve</CardTitle>
+                      <CardDescription>
+                        Set or adjust the live Welfare Reserve amount shown in the hero section of the Home page. Defaults to ₦0 if not set.
+                      </CardDescription>
+                    </div>
+                  </div>
+                  <div className="px-4 py-2 rounded-2xl bg-emerald-50 border border-emerald-200 text-right shrink-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
+                      Current Reserve
+                    </span>
+                    <span className="text-lg font-extrabold text-emerald-900">
+                      {formatNaira(welfareReserveAmount)}
+                    </span>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                  <div className="flex-1">
+                    <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+                      Welfare Reserve Amount (₦)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      inputMode="numeric"
+                      value={welfareReserveInput}
+                      onChange={(e) => setWelfareReserveInput(e.target.value)}
+                      placeholder="e.g. 500000"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-2xl border border-slate-200 bg-white/80 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="emerald"
+                      size="md"
+                      disabled={welfareReserveBusy}
+                      onClick={() => submitWelfareReserve('set')}
+                    >
+                      {welfareReserveBusy ? 'Saving…' : 'Set Amount'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="md"
+                      disabled={welfareReserveBusy}
+                      onClick={() => submitWelfareReserve('add')}
+                      icon={<Plus className="w-4 h-4" />}
+                    >
+                      Add
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="md"
+                      disabled={welfareReserveBusy}
+                      onClick={() => submitWelfareReserve('reduce')}
+                      className="text-rose-700 border-rose-200 hover:bg-rose-50"
+                      icon={<Minus className="w-4 h-4" />}
+                    >
+                      Reduce
+                    </Button>
+                  </div>
+                </div>
+
+                {welfareReserveMessage && (
+                  <div
+                    className={`text-xs font-medium px-4 py-2.5 rounded-2xl border ${welfareReserveMessage.tone === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                      }`}
+                  >
+                    {welfareReserveMessage.text}
                   </div>
                 )}
               </CardContent>
