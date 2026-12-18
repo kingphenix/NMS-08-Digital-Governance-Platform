@@ -2,7 +2,6 @@ import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import mainLogo from '@/assets/nMS 08 LOGO.png';
-import marchImage from '@/assets/march.webp';
 import setChairman from '@/assets/set chairman.jpeg';
 import militaryManSvg from '@/assets/military-man.svg';
 import tankSvg from '@/assets/tank.svg';
@@ -27,6 +26,7 @@ import { LEADERSHIP_LIST } from '@/lib/mock-data';
 import { CompanyShowcasePreview } from '@/components/companies/CompanyShowcasePreview';
 import { UpcomingEventsSection } from '@/components/home/UpcomingEventsSection';
 import { WelfareReserveStat } from '@/components/home/WelfareReserveStat';
+import { HeroCarousel } from '@/components/home/HeroCarousel';
 
 export default function HomePage() {
   const president = LEADERSHIP_LIST[0];
@@ -87,16 +87,7 @@ export default function HomePage() {
           {/* Hero Feature Image Showcase */}
           <div className="lg:col-span-5 self-stretch">
             <Card hoverEffect variant="glass" className="relative p-0 shadow-apple-md overflow-hidden h-full">
-              <div className="relative w-full h-full min-h-[500px]">
-                <Image
-                  src={marchImage}
-                  alt="NMS March"
-                  fill
-                  sizes="(max-width: 1024px) 100vw, 40vw"
-                  className="object-cover"
-                  priority
-                />
-              </div>
+              <HeroCarousel />
             </Card>
           </div>
         </div>
