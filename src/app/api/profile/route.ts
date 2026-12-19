@@ -3,6 +3,9 @@ import { createClient } from '@supabase/supabase-js';
 import { getSession } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const NO_CACHE = { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' };
 
 /**
  * Columns that are safe to send back to a client. `password_hash` (and any
@@ -158,7 +161,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: false, message: 'Profile not found' }, { status: 404 });
   }
 
-  return NextResponse.json({ ok: true, profile: stripSecrets(data) });
+  return NextResponse.json({ ok: true, profile: stripSecrets(data) }, { headers: NO_CACHE });
 }
 
 export async function PATCH(request: Request) {

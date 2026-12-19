@@ -419,7 +419,7 @@ export function MemberDashboard() {
       try {
         setLoadingProfile(true);
         const url = `/api/profile?nms=${encodeURIComponent(nmsQuery)}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
           if (json.ok && json.profile) {
@@ -1121,19 +1121,13 @@ export function MemberDashboard() {
 
   const userChapter = getChapterForMember(profile.homeCell, profile.stateOfResidence);
 
-  // Profile completeness check — details the member can still add from the dashboard
+  // Profile completeness check — only prompt for essential missing particulars
+  // so members who already filled their profile aren't repeatedly asked for optional fields.
   const profileDetailChecks: Array<{ label: string; value: string }> = [
     { label: 'Date of Birth', value: profile.dob },
+    { label: 'Phone / WhatsApp', value: profile.phone },
     { label: 'State of Origin', value: profile.stateOfOrigin },
     { label: 'State of Residence', value: profile.stateOfResidence },
-    { label: 'Residential Address', value: profile.address },
-    { label: 'Occupation', value: profile.occupation },
-    { label: 'Industry / Sector', value: profile.industry },
-    { label: 'Employer / Business', value: profile.business },
-    { label: 'Key Skills', value: profile.skills },
-    { label: 'Professional Qualifications', value: profile.professionalQualifications },
-    { label: 'Next of Kin', value: profile.nextOfKin },
-    { label: 'Next of Kin Phone', value: profile.nextOfKinPhone },
   ];
   const missingProfileFields = profileDetailChecks
     .filter((f) => !f.value || !String(f.value).trim())
