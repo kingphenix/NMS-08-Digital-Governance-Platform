@@ -18,7 +18,7 @@ import {
   NOTIFICATIONS_LIST,
 } from '@/lib/mock-data';
 import type { WelfareClaim } from '@/lib/mock-data';
-import { WEDDINGS, formatWeddingDate } from '@/lib/weddings';
+import { upcomingWeddings, formatWeddingDate } from '@/lib/weddings';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { ProgressBar } from '@/components/ui/ProgressBar';
@@ -221,6 +221,12 @@ export function getChapterForMember(homeCell?: string, stateOfResidence?: string
 
 export function MemberDashboard() {
   const [activeTab, setActiveTab] = useState<'all' | 'profile' | 'dues' | 'welfare' | 'docs'>('all');
+  const [upcomingEvents, setUpcomingEvents] = useState(() => upcomingWeddings());
+
+  // Recompute on the client so past events drop off on the reader's own day.
+  useEffect(() => {
+    setUpcomingEvents(upcomingWeddings());
+  }, []);
   const [notifications, setNotifications] = useState(NOTIFICATIONS_LIST);
   const [welfareClaims, setWelfareClaims] = useState<WelfareClaim[]>([]);
   const [showWelfareModal, setShowWelfareModal] = useState(false);
@@ -441,7 +447,7 @@ export function MemberDashboard() {
               };
               sessionStorage.setItem('nms08_current_profile', JSON.stringify(syncedStorage));
               localStorage.setItem('nms08_current_profile', JSON.stringify(syncedStorage));
-            } catch {}
+            } catch { }
 
             setProfile((prev) => {
               const effectiveCompany = dbP.company || savedData?.company || prev.company;
@@ -576,7 +582,7 @@ export function MemberDashboard() {
           parsed.avatar_url = finalUrl;
           sessionStorage.setItem('nms08_current_profile', JSON.stringify(parsed));
           localStorage.setItem('nms08_current_profile', JSON.stringify(parsed));
-        } catch {}
+        } catch { }
 
         // Update localStorage dedicated avatar keys
         try {
@@ -584,7 +590,7 @@ export function MemberDashboard() {
             localStorage.setItem(`nms08_avatar_${profile.nmsNo}`, finalUrl);
           }
           localStorage.setItem('nms08_active_avatar', finalUrl);
-        } catch {}
+        } catch { }
 
         // Also ensure profile in DB has the avatar_url in sync
         if (profile.nmsNo) {
@@ -611,7 +617,7 @@ export function MemberDashboard() {
             try {
               if (profile.nmsNo) localStorage.setItem(`nms08_avatar_${profile.nmsNo}`, dataUrl);
               localStorage.setItem('nms08_active_avatar', dataUrl);
-            } catch {}
+            } catch { }
           }
         };
         reader.readAsDataURL(file);
@@ -655,7 +661,7 @@ export function MemberDashboard() {
         localStorage.removeItem(`nms08_avatar_${profile.nmsNo}`);
       }
       localStorage.removeItem('nms08_active_avatar');
-    } catch {}
+    } catch { }
 
     if (profile.nmsNo) {
       fetch('/api/profile', {
@@ -682,7 +688,7 @@ export function MemberDashboard() {
       parsed.homeCell = chapterName;
       parsed.home_cell = chapterName;
       sessionStorage.setItem('nms08_current_profile', JSON.stringify(parsed));
-    } catch {}
+    } catch { }
 
     try {
       const currentStored = localStorage.getItem('nms08_current_profile');
@@ -690,7 +696,7 @@ export function MemberDashboard() {
       parsed.homeCell = chapterName;
       parsed.home_cell = chapterName;
       localStorage.setItem('nms08_current_profile', JSON.stringify(parsed));
-    } catch {}
+    } catch { }
 
     try {
       const regSaved = localStorage.getItem('nms08_registered_members');
@@ -705,7 +711,7 @@ export function MemberDashboard() {
           localStorage.setItem('nms08_registered_members', JSON.stringify(updatedMembers));
         }
       }
-    } catch {}
+    } catch { }
 
     setChapterCounts(calculateChapterCounts(serverMembers, updatedProfile));
     window.dispatchEvent(new Event('nms08-members-updated'));
@@ -736,7 +742,7 @@ export function MemberDashboard() {
       parsed.company = companyName;
       parsed.squad = derivedSquad;
       sessionStorage.setItem('nms08_current_profile', JSON.stringify(parsed));
-    } catch {}
+    } catch { }
 
     try {
       const currentStored = localStorage.getItem('nms08_current_profile');
@@ -744,7 +750,7 @@ export function MemberDashboard() {
       parsed.company = companyName;
       parsed.squad = derivedSquad;
       localStorage.setItem('nms08_current_profile', JSON.stringify(parsed));
-    } catch {}
+    } catch { }
 
     const oldCid = normalizeCompanyId(profile.company);
     const newCid = normalizeCompanyId(companyName);
@@ -770,7 +776,7 @@ export function MemberDashboard() {
             )
           );
         }
-      } catch {}
+      } catch { }
       return null;
     };
 
@@ -779,7 +785,7 @@ export function MemberDashboard() {
       if (updatedLocal) localStorage.setItem('nms08_registered_members', updatedLocal);
       const updatedSession = updateMemberList(sessionStorage.getItem('nms08_registered_members'));
       if (updatedSession) sessionStorage.setItem('nms08_registered_members', updatedSession);
-    } catch {}
+    } catch { }
 
     window.dispatchEvent(new Event('nms08-company-updated'));
     window.dispatchEvent(new Event('nms08-members-updated'));
@@ -856,7 +862,7 @@ export function MemberDashboard() {
         parsed.home_cell = profileEditForm.homeCell;
         parsed.squad = derivedSquad;
         sessionStorage.setItem('nms08_current_profile', JSON.stringify(parsed));
-      } catch {}
+      } catch { }
 
       try {
         const stored = localStorage.getItem('nms08_current_profile');
@@ -867,7 +873,7 @@ export function MemberDashboard() {
         parsed.home_cell = profileEditForm.homeCell;
         parsed.squad = derivedSquad;
         localStorage.setItem('nms08_current_profile', JSON.stringify(parsed));
-      } catch {}
+      } catch { }
 
       if (profile.nmsNo) {
         const saveRes = await fetch('/api/profile', {
@@ -921,7 +927,7 @@ export function MemberDashboard() {
             };
             syncToStorage(sessionStorage);
             syncToStorage(localStorage);
-          } catch {}
+          } catch { }
         }
       }
 
@@ -948,19 +954,19 @@ export function MemberDashboard() {
               arr.map((item: any) =>
                 (item.nms_number || item.nmsNo || item.nms || '').trim().toUpperCase() === targetNms
                   ? {
-                      ...item,
-                      company: profileEditForm.company || item.company,
-                      home_cell: profileEditForm.homeCell || item.home_cell,
-                      homeCell: profileEditForm.homeCell || item.homeCell,
-                      state_of_residence: profileEditForm.stateOfResidence || item.state_of_residence,
-                      stateOfResidence: profileEditForm.stateOfResidence || item.stateOfResidence,
-                      address: profileEditForm.address || item.address,
-                    }
+                    ...item,
+                    company: profileEditForm.company || item.company,
+                    home_cell: profileEditForm.homeCell || item.home_cell,
+                    homeCell: profileEditForm.homeCell || item.homeCell,
+                    state_of_residence: profileEditForm.stateOfResidence || item.state_of_residence,
+                    stateOfResidence: profileEditForm.stateOfResidence || item.stateOfResidence,
+                    address: profileEditForm.address || item.address,
+                  }
                   : item
               )
             );
           }
-        } catch {}
+        } catch { }
         return null;
       };
 
@@ -969,7 +975,7 @@ export function MemberDashboard() {
         if (updatedLocal) localStorage.setItem('nms08_registered_members', updatedLocal);
         const updatedSession = updateMemberList(sessionStorage.getItem('nms08_registered_members'));
         if (updatedSession) sessionStorage.setItem('nms08_registered_members', updatedSession);
-      } catch {}
+      } catch { }
 
       setChapterCounts(calculateChapterCounts(serverMembers, updated));
       window.dispatchEvent(new Event('nms08-members-updated'));
@@ -1076,7 +1082,7 @@ export function MemberDashboard() {
               localStorage.setItem('nms08_current_profile', JSON.stringify(parsed));
             }
           }
-        } catch {}
+        } catch { }
 
         setEmploymentResult({
           tone: 'ok',
@@ -1107,7 +1113,7 @@ export function MemberDashboard() {
     setNotifications(notifications.map(n => ({ ...n, isRead: true })));
   };
 
-  const userCompany = COMPANIES_LIST.find(c => 
+  const userCompany = COMPANIES_LIST.find(c =>
     profile.company && c.name.toLowerCase().includes(profile.company.toLowerCase().split(' ')[0])
   ) || COMPANIES_LIST[0];
 
@@ -1140,7 +1146,7 @@ export function MemberDashboard() {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('nms08_profile_reminder_dismissed', 'true');
-      } catch {}
+      } catch { }
     }
   };
 
@@ -1160,7 +1166,7 @@ export function MemberDashboard() {
           try {
             const stored = localStorage.getItem('nms08_admin_announcements');
             if (stored) setAdminBroadcasts(JSON.parse(stored));
-          } catch {}
+          } catch { }
         }
       }
     };
@@ -1225,12 +1231,12 @@ export function MemberDashboard() {
       try {
         const dismissed = localStorage.getItem('nms08_dismissed_announcements');
         if (dismissed) setDismissedBroadcasts(JSON.parse(dismissed));
-      } catch {}
+      } catch { }
       try {
         if (localStorage.getItem('nms08_profile_reminder_dismissed') === 'true') {
           setProfileReminderDismissed(true);
         }
-      } catch {}
+      } catch { }
     }
 
     const handleUpdate = () => loadAnnouncements();
@@ -1257,7 +1263,7 @@ export function MemberDashboard() {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('nms08_dismissed_announcements', JSON.stringify(updated));
-      } catch {}
+      } catch { }
     }
   };
 
@@ -1765,23 +1771,21 @@ export function MemberDashboard() {
               return (
                 <div
                   key={ann.id}
-                  className={`p-4 sm:p-5 rounded-3xl border shadow-apple-sm transition-all relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${
-                    isUrgent
+                  className={`p-4 sm:p-5 rounded-3xl border shadow-apple-sm transition-all relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${isUrgent
                       ? 'bg-rose-50/90 border-rose-300 text-rose-950 ring-1 ring-rose-200'
                       : isWarning
-                      ? 'bg-amber-50/90 border-amber-300 text-amber-950 ring-1 ring-amber-200'
-                      : 'bg-emerald-50/80 border-emerald-300/80 text-emerald-950'
-                  }`}
+                        ? 'bg-amber-50/90 border-amber-300 text-amber-950 ring-1 ring-amber-200'
+                        : 'bg-emerald-50/80 border-emerald-300/80 text-emerald-950'
+                    }`}
                 >
                   <div className="flex items-start gap-3.5 flex-1">
                     <div
-                      className={`p-2 rounded-2xl shrink-0 mt-0.5 flex items-center justify-center ${
-                        isUrgent
+                      className={`p-2 rounded-2xl shrink-0 mt-0.5 flex items-center justify-center ${isUrgent
                           ? 'bg-rose-200 text-rose-800'
                           : isWarning
-                          ? 'bg-amber-200 text-amber-800'
-                          : 'bg-emerald-200 text-emerald-800'
-                      }`}
+                            ? 'bg-amber-200 text-amber-800'
+                            : 'bg-emerald-200 text-emerald-800'
+                        }`}
                     >
                       {isUrgent ? (
                         <AlertTriangle className="w-4 h-4" />
@@ -1843,11 +1847,10 @@ export function MemberDashboard() {
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key as any)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all duration-200 ${
-                isActive
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all duration-200 ${isActive
                   ? 'bg-emerald-600 text-white shadow-apple-glow shadow-emerald-600/20'
                   : 'glass-panel text-slate-700 hover:bg-white'
-              }`}
+                }`}
             >
               {tab.isSvg ? (
                 <Image src={tab.icon as any} alt={tab.label} width={16} height={16} className={`w-4 h-4 object-contain ${isActive ? 'brightness-200' : ''}`} />
@@ -2282,7 +2285,7 @@ export function MemberDashboard() {
       {/* OVERVIEW CONTENT GRID (Rendered on 'all' tab) */}
       {activeTab === 'all' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          
+
           {/* PROFILE SUMMARY CARD */}
           <Card hoverEffect variant="glass" className="md:col-span-1">
             <CardHeader>
@@ -2353,7 +2356,7 @@ export function MemberDashboard() {
               <p className="text-xs text-slate-600 italic">
                 "{userCompany.motto}"
               </p>
-              
+
               <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-100 space-y-2">
                 <div className="flex justify-between text-xs">
                   <span className="text-slate-600">Company Representative</span>
@@ -2547,132 +2550,132 @@ export function MemberDashboard() {
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-          {/* DUES STATUS CARDS WITH PROGRESS INDICATORS */}
-          <Card hoverEffect variant="glass" className="lg:col-span-2">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                  <Image src={cardSvg} alt="Dues Levies" width={20} height={20} className="w-5 h-5 object-contain" />
-                </div>
-                <div>
-                  <CardTitle>Membership & Dues Status 2026</CardTitle>
-                  <CardDescription>Financial Record & Levies Breakdown</CardDescription>
-                </div>
-              </div>
-              <Badge variant={duesStatus.duesPaid ? 'emerald' : 'amber'} dot>
-                {duesStatus.duesPaid ? 'Dues Paid' : 'Dues Outstanding'}
-              </Badge>
-            </CardHeader>
-
-            <CardContent className="space-y-6">
-              <div className="grid grid-cols-1 gap-4">
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-500 uppercase">2026 Dues Outstanding</span>
-                  <div className="flex items-center justify-between">
-                    <span className="text-lg font-bold text-slate-900">{formatNaira(duesOutstanding)}</span>
-                    <Badge variant={duesStatus.duesPaid ? 'emerald' : 'amber'} size="sm">
-                      {duesStatus.duesPaid ? 'PAID' : 'UNPAID'}
-                    </Badge>
+            {/* DUES STATUS CARDS WITH PROGRESS INDICATORS */}
+            <Card hoverEffect variant="glass" className="lg:col-span-2">
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                    <Image src={cardSvg} alt="Dues Levies" width={20} height={20} className="w-5 h-5 object-contain" />
                   </div>
-                  <p className="text-[11px] text-slate-400">
-                    {duesStatus.duesPaid
-                      ? 'Settled for 2026'
-                      : `${formatNaira(MONTHLY_DUES_NGN)}/month • max ${formatNaira(ANNUAL_ARREARS_CAP_NGN)} per year`}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaymentResult(null);
-                      setShowDuesModal(true);
-                    }}
-                    className="inline-flex items-center gap-1 pt-1 text-xs font-bold text-emerald-700 hover:text-emerald-900 underline underline-offset-2 cursor-pointer"
-                  >
-                    {duesStatus.duesPaid ? 'Pay Advance / Make Payment →' : 'Click here to pay dues →'}
-                  </button>
+                  <div>
+                    <CardTitle>Membership & Dues Status 2026</CardTitle>
+                    <CardDescription>Financial Record & Levies Breakdown</CardDescription>
+                  </div>
                 </div>
-              </div>
+                <Badge variant={duesStatus.duesPaid ? 'emerald' : 'amber'} dot>
+                  {duesStatus.duesPaid ? 'Dues Paid' : 'Dues Outstanding'}
+                </Badge>
+              </CardHeader>
 
-              {/* Progress Indicator */}
-              <div className="p-5 rounded-3xl bg-emerald-50/60 border border-emerald-200/60 space-y-3">
-                <ProgressBar
-                  value={
-                    duesStatus.duesPaid
-                      ? 100
-                      : Math.min(
+              <CardContent className="space-y-6">
+                <div className="grid grid-cols-1 gap-4">
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-500 uppercase">2026 Dues Outstanding</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-lg font-bold text-slate-900">{formatNaira(duesOutstanding)}</span>
+                      <Badge variant={duesStatus.duesPaid ? 'emerald' : 'amber'} size="sm">
+                        {duesStatus.duesPaid ? 'PAID' : 'UNPAID'}
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      {duesStatus.duesPaid
+                        ? 'Settled for 2026'
+                        : `${formatNaira(MONTHLY_DUES_NGN)}/month • max ${formatNaira(ANNUAL_ARREARS_CAP_NGN)} per year`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentResult(null);
+                        setShowDuesModal(true);
+                      }}
+                      className="inline-flex items-center gap-1 pt-1 text-xs font-bold text-emerald-700 hover:text-emerald-900 underline underline-offset-2 cursor-pointer"
+                    >
+                      {duesStatus.duesPaid ? 'Pay Advance / Make Payment →' : 'Click here to pay dues →'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Progress Indicator */}
+                <div className="p-5 rounded-3xl bg-emerald-50/60 border border-emerald-200/60 space-y-3">
+                  <ProgressBar
+                    value={
+                      duesStatus.duesPaid
+                        ? 100
+                        : Math.min(
                           100,
                           Math.round((duesStatus.duesPaidAmount / ANNUAL_ARREARS_CAP_NGN) * 100)
                         )
-                  }
-                  label="2026 Personal Financial Compliance"
-                  sublabel={
-                    duesStatus.duesPaid
-                      ? 'Your 2026 dues are fully settled. Thank you for keeping the brotherhood strong.'
-                      : `You have paid ${formatNaira(duesStatus.duesPaidAmount)} of ${formatNaira(ANNUAL_ARREARS_CAP_NGN)}. ${formatNaira(duesOutstanding)} outstanding.`
-                  }
-                  color="emerald"
-                  height="lg"
-                />
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Dues are {formatNaira(MONTHLY_DUES_NGN)} monthly and are counted from November 2026 (earlier months are
-                    waived). Settling the full year in one payment costs{' '}
-                    <span className="font-semibold text-emerald-700">{formatNaira(ANNUAL_DISCOUNT_NGN)}</span> instead of{' '}
-                    {formatNaira(ANNUAL_ARREARS_CAP_NGN)} — a saving of{' '}
-                    {formatNaira(ANNUAL_ARREARS_CAP_NGN - ANNUAL_DISCOUNT_NGN)}.
-                  </p>
-                  <Button
-                    variant="emerald"
-                    size="sm"
-                    className="shrink-0"
-                    icon={<CreditCard className="w-4 h-4" />}
-                    onClick={() => {
-                      setPaymentResult(null);
-                      setShowDuesModal(true);
-                    }}
-                  >
-                    {duesStatus.duesPaid ? 'Make a Dues Payment' : 'Pay Dues Now'}
-                  </Button>
+                    }
+                    label="2026 Personal Financial Compliance"
+                    sublabel={
+                      duesStatus.duesPaid
+                        ? 'Your 2026 dues are fully settled. Thank you for keeping the brotherhood strong.'
+                        : `You have paid ${formatNaira(duesStatus.duesPaidAmount)} of ${formatNaira(ANNUAL_ARREARS_CAP_NGN)}. ${formatNaira(duesOutstanding)} outstanding.`
+                    }
+                    color="emerald"
+                    height="lg"
+                  />
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Dues are {formatNaira(MONTHLY_DUES_NGN)} monthly and are counted from November 2026 (earlier months are
+                      waived). Settling the full year in one payment costs{' '}
+                      <span className="font-semibold text-emerald-700">{formatNaira(ANNUAL_DISCOUNT_NGN)}</span> instead of{' '}
+                      {formatNaira(ANNUAL_ARREARS_CAP_NGN)} — a saving of{' '}
+                      {formatNaira(ANNUAL_ARREARS_CAP_NGN - ANNUAL_DISCOUNT_NGN)}.
+                    </p>
+                    <Button
+                      variant="emerald"
+                      size="sm"
+                      className="shrink-0"
+                      icon={<CreditCard className="w-4 h-4" />}
+                      onClick={() => {
+                        setPaymentResult(null);
+                        setShowDuesModal(true);
+                      }}
+                    >
+                      {duesStatus.duesPaid ? 'Make a Dues Payment' : 'Pay Dues Now'}
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
 
-          {/* NATIONAL SET DUES METRICS VISUALIZATION */}
-          <Card hoverEffect variant="glass">
-            <CardHeader>
-              <div>
-                <CardTitle>National Treasury Overview</CardTitle>
-                <CardDescription>2026 Set Dues Collection Target</CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="text-center p-4 rounded-3xl bg-gradient-to-b from-emerald-50 to-white border border-emerald-100">
-                <span className="text-xs font-semibold text-slate-500 uppercase">Total Collected</span>
-                <h3 className="text-3xl font-extrabold text-emerald-700 tracking-tight">
-                  {treasuryMetrics.totalDuesCollected > 0
-                    ? `₦${(treasuryMetrics.totalDuesCollected / 1_000_000).toFixed(1)}M`
-                    : '₦0.00'}
-                </h3>
-                <span className="text-xs text-slate-500 font-medium">
-                  {treasuryMetrics.targetDues > 0
-                    ? `Target: ₦${(treasuryMetrics.targetDues / 1_000_000).toFixed(1)}M (${treasuryMetrics.complianceRate}%)`
-                    : '2026 Collection Cycle Active'}
-                </span>
-              </div>
+            {/* NATIONAL SET DUES METRICS VISUALIZATION */}
+            <Card hoverEffect variant="glass">
+              <CardHeader>
+                <div>
+                  <CardTitle>National Treasury Overview</CardTitle>
+                  <CardDescription>2026 Set Dues Collection Target</CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="text-center p-4 rounded-3xl bg-gradient-to-b from-emerald-50 to-white border border-emerald-100">
+                  <span className="text-xs font-semibold text-slate-500 uppercase">Total Collected</span>
+                  <h3 className="text-3xl font-extrabold text-emerald-700 tracking-tight">
+                    {treasuryMetrics.totalDuesCollected > 0
+                      ? `₦${(treasuryMetrics.totalDuesCollected / 1_000_000).toFixed(1)}M`
+                      : '₦0.00'}
+                  </h3>
+                  <span className="text-xs text-slate-500 font-medium">
+                    {treasuryMetrics.targetDues > 0
+                      ? `Target: ₦${(treasuryMetrics.targetDues / 1_000_000).toFixed(1)}M (${treasuryMetrics.complianceRate}%)`
+                      : '2026 Collection Cycle Active'}
+                  </span>
+                </div>
 
-              <ProgressBar
-                value={treasuryMetrics.complianceRate}
-                label="Class Dues Participation"
-                sublabel={`${treasuryMetrics.complianceRate}% of verified Ex-Boys have completed 2026 dues`}
-                color="emerald"
-              />
+                <ProgressBar
+                  value={treasuryMetrics.complianceRate}
+                  label="Class Dues Participation"
+                  sublabel={`${treasuryMetrics.complianceRate}% of verified Ex-Boys have completed 2026 dues`}
+                  color="emerald"
+                />
 
-              <div className="pt-2 text-xs text-slate-500 flex items-center justify-between border-t border-slate-100">
-                <span>Audited Treasury Account</span>
-                <span className="font-semibold text-slate-800">Zenith Bank PLC</span>
-              </div>
-            </CardContent>
-          </Card>
+                <div className="pt-2 text-xs text-slate-500 flex items-center justify-between border-t border-slate-100">
+                  <span>Audited Treasury Account</span>
+                  <span className="font-semibold text-slate-800">Union Bank</span>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         </div>
       )}
@@ -2680,7 +2683,7 @@ export function MemberDashboard() {
       {/* WELFARE MODULE */}
       {(activeTab === 'all' || activeTab === 'welfare') && (
         <div className="grid grid-cols-1 gap-6">
-          
+
           {/* WELFARE SCHEME CARD & DISBURSEMENT HISTORY */}
           <Card hoverEffect variant="glass">
             <CardHeader>
@@ -2745,7 +2748,7 @@ export function MemberDashboard() {
       {/* EVENTS & ANNOUNCEMENTS SECTION */}
       {activeTab === 'all' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
+
           {/* UPCOMING EVENTS CARD */}
           <Card hoverEffect variant="glass" className="lg:col-span-2">
             <CardHeader>
@@ -2761,8 +2764,13 @@ export function MemberDashboard() {
             </CardHeader>
 
             <CardContent className="space-y-4">
+              {upcomingEvents.length === 0 && (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center">
+                  <p className="text-xs text-slate-400">No upcoming events at the moment.</p>
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {WEDDINGS.map((wedding) => (
+                {upcomingEvents.map((wedding) => (
                   <div key={wedding.id} className="p-4 rounded-3xl bg-white border border-slate-200/80 shadow-apple-sm space-y-3 flex flex-col justify-between">
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-2">
@@ -2807,9 +2815,8 @@ export function MemberDashboard() {
               {notifications.map((notif) => (
                 <div
                   key={notif.id}
-                  className={`p-3.5 rounded-2xl border transition-colors ${
-                    !notif.isRead ? 'bg-emerald-50/80 border-emerald-200' : 'bg-slate-50/60 border-slate-100'
-                  }`}
+                  className={`p-3.5 rounded-2xl border transition-colors ${!notif.isRead ? 'bg-emerald-50/80 border-emerald-200' : 'bg-slate-50/60 border-slate-100'
+                    }`}
                 >
                   <div className="flex items-start justify-between">
                     <h5 className="text-xs font-bold text-slate-900">{notif.title}</h5>
@@ -2876,11 +2883,10 @@ export function MemberDashboard() {
 
             {(paymentResult?.scope === 'dues-monthly' || paymentResult?.scope === 'dues-annual') && (
               <p
-                className={`text-xs rounded-2xl px-4 py-3 border ${
-                  paymentResult.status === 'success'
+                className={`text-xs rounded-2xl px-4 py-3 border ${paymentResult.status === 'success'
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                     : 'bg-rose-50 border-rose-200 text-rose-700'
-                }`}
+                  }`}
               >
                 {paymentResult.message}
               </p>
@@ -2969,11 +2975,10 @@ export function MemberDashboard() {
                     key={amt}
                     type="button"
                     onClick={() => setGoodwillAmount(String(amt))}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
-                      Number(goodwillAmount) === amt
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${Number(goodwillAmount) === amt
                         ? 'bg-emerald-600 text-white border-emerald-600'
                         : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300'
-                    }`}
+                      }`}
                   >
                     {formatNaira(amt)}
                   </button>
@@ -2998,11 +3003,10 @@ export function MemberDashboard() {
 
             {paymentResult?.scope === 'goodwill' && (
               <p
-                className={`text-xs rounded-2xl px-4 py-3 border ${
-                  paymentResult.status === 'success'
+                className={`text-xs rounded-2xl px-4 py-3 border ${paymentResult.status === 'success'
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                     : 'bg-rose-50 border-rose-200 text-rose-700'
-                }`}
+                  }`}
               >
                 {paymentResult.message}
               </p>
@@ -3151,11 +3155,10 @@ export function MemberDashboard() {
 
             {employmentResult && (
               <div
-                className={`p-3.5 rounded-2xl border text-xs font-medium shrink-0 ${
-                  employmentResult.tone === 'ok'
+                className={`p-3.5 rounded-2xl border text-xs font-medium shrink-0 ${employmentResult.tone === 'ok'
                     ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
                     : 'bg-rose-50 border-rose-300 text-rose-900'
-                }`}
+                  }`}
               >
                 {employmentResult.message}
               </div>
@@ -3277,11 +3280,10 @@ export function MemberDashboard() {
                   <div
                     key={chap.id}
                     onClick={() => handleUpdateChapter(chap.name)}
-                    className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col gap-3 ${
-                      isSelected
+                    className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col gap-3 ${isSelected
                         ? 'bg-emerald-50/90 border-emerald-500 shadow-apple-sm ring-1 ring-emerald-500'
                         : 'bg-white border-slate-200/90 hover:border-emerald-300 hover:bg-slate-50/50'
-                    }`}
+                      }`}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/60 pb-2.5">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -3384,11 +3386,10 @@ export function MemberDashboard() {
                   <div
                     key={comp.id}
                     onClick={() => handleUpdateCompany(comp.name)}
-                    className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      isSelected
+                    className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${isSelected
                         ? 'bg-emerald-50/90 border-emerald-500 shadow-apple-sm ring-1 ring-emerald-500'
                         : 'bg-white border-slate-200/90 hover:border-emerald-300 hover:bg-slate-50/50'
-                    }`}
+                      }`}
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
