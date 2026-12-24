@@ -1,14 +1,8 @@
 /**
  * Server-side email delivery service for NMS 08 Digital Governance Platform.
- * Supports Resend, custom webhook/SMTP environment variables, or local console logging fallback.
+ * Sends through Resend (https://api.resend.com/emails). When RESEND_API_KEY is
+ * not set, the message is logged to the server console instead of delivered.
  */
-
-interface SendPasswordResetParams {
-  to: string;
-  fullName: string;
-  nmsNumber: string;
-  resetUrl: string;
-}
 
 export interface EmailSendResult {
   success: boolean;
@@ -17,102 +11,95 @@ export interface EmailSendResult {
   devUrl?: string;
 }
 
-export async function sendPasswordResetEmail({
-  to,
-  fullName,
-  nmsNumber,
-  resetUrl,
-}: SendPasswordResetParams): Promise<EmailSendResult> {
-  const isDev = process.env.NODE_ENV !== 'production';
-  const resendApiKey = process.env.RESEND_API_KEY;
-  const fromAddress = process.env.EMAIL_FROM || 'NMS 08 Alumni Association <noreply@nms08alumni.org>';
+interface EmailShellOptions {
+  preheader: string;
+  badge: string;
+  title: string;
+  subtitle?: string;
+  bodyHtml: string;
+}
 
-  const subject = 'Reset Your NMS 08 Portal Password';
+function escapeHtml(value?: string | null): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
-  const html = `
-<!DOCTYPE html>
+function getAppUrl(): string {
+  return (process.env.NEXT_PUBLIC_APP_URL || 'https://www.nms-08-digital-governance-platform.com.ng').replace(/\/+$/, '');
+}
+
+/** Logo is served from /public so email clients can load it by absolute URL. */
+function getLogoUrl(): string {
+  return `${getAppUrl()}/nms08-email-logo.png`;
+}
+
+/**
+ * On Resend's free plan the sender must be onboarding@resend.dev until a domain
+ * is verified. Set EMAIL_FROM (e.g. "NMS 08 <noreply@nms08alumni.org>") once the
+ * domain is verified in Resend.
+ */
+function getFromAddress(): string {
+  return process.env.EMAIL_FROM || 'NMS 08 Alumni Association <onboarding@resend.dev>';
+}
+
+function renderEmailShell({ preheader, badge, title, subtitle, bodyHtml }: EmailShellOptions): string {
+  const appUrl = getAppUrl();
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(title)}</title>
 </head>
-<body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; padding: 40px 16px;">
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
+  <div style="display: none; max-height: 0; overflow: hidden; opacity: 0;">${escapeHtml(preheader)}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #f1f5f9; padding: 40px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" style="max-width: 560px; background-color: #ffffff; border-radius: 20px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);">
-          
-          <!-- Header Banner -->
-          <tr>
-            <td style="background-color: #064e3b; background: linear-gradient(135deg, #064e3b 0%, #047857 100%); padding: 36px 32px; text-align: center;">
-              <div style="display: inline-block; padding: 6px 14px; background-color: rgba(255, 255, 255, 0.15); border-radius: 9999px; font-size: 11px; font-weight: 700; color: #a7f3d0; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 12px;">
-                Official Member Portal
-              </div>
-              <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: -0.02em;">
-                Nigerian Military School Zaria
-              </h1>
-              <p style="margin: 6px 0 0 0; color: #a7f3d0; font-size: 13px; font-weight: 600;">
-                Class of 2008 Alumni Association
-              </p>
-            </td>
-          </tr>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #ffffff; border-radius: 24px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.12);">
 
-          <!-- Main Content -->
+          <!-- Header -->
           <tr>
-            <td style="padding: 36px 32px;">
-              <h2 style="margin: 0 0 12px 0; color: #0f172a; font-size: 19px; font-weight: 700;">
-                Password Reset Request
-              </h2>
-              <p style="margin: 0 0 16px 0; color: #475569; font-size: 14px; line-height: 1.6;">
-                Dear Ex-Boy <strong>${fullName || 'Member'}</strong> (<span style="color: #047857; font-weight: 600;">${nmsNumber}</span>),
-              </p>
-              <p style="margin: 0 0 24px 0; color: #475569; font-size: 14px; line-height: 1.6;">
-                We received a request to reset the password for your NMS 08 Digital Governance Portal account. Click the button below to choose a new password:
-              </p>
-
-              <!-- Call to Action Button -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 28px 0;">
+            <td style="background-color: #064e3b; background-image: linear-gradient(135deg, #064e3b 0%, #047857 60%, #0f766e 100%); padding: 36px 32px 32px 32px; text-align: center;">
+              <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 0 auto 16px auto;">
                 <tr>
-                  <td align="center">
-                    <a href="${resetUrl}" target="_blank" style="display: inline-block; background-color: #047857; background: linear-gradient(135deg, #059669 0%, #047857 100%); color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 14px 32px; border-radius: 12px; box-shadow: 0 4px 12px rgba(4, 120, 87, 0.35);">
-                      Reset My Password
-                    </a>
+                  <td style="background-color: #ffffff; border-radius: 20px; padding: 10px 14px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);">
+                    <img src="${getLogoUrl()}" alt="NMS 08" width="64" height="64" style="display: block; width: 64px; height: 64px; border: 0;" />
                   </td>
                 </tr>
               </table>
-
-              <!-- Notice Box -->
-              <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 14px 16px; margin: 24px 0;">
-                <p style="margin: 0; color: #166534; font-size: 12px; line-height: 1.5;">
-                  <strong>Security Note:</strong> This link is unique to your account and will expire in <strong>60 minutes</strong>. Once used, it will be automatically invalidated.
-                </p>
+              <div style="display: inline-block; padding: 5px 14px; background-color: rgba(255, 255, 255, 0.14); border-radius: 9999px; font-size: 10px; font-weight: 700; color: #a7f3d0; text-transform: uppercase; letter-spacing: 0.12em; margin-bottom: 10px;">
+                ${escapeHtml(badge)}
               </div>
+              <h1 style="margin: 0; color: #ffffff; font-size: 25px; line-height: 1.25; font-weight: 800; letter-spacing: -0.02em;">
+                ${escapeHtml(title)}
+              </h1>
+              ${subtitle ? `<p style="margin: 8px 0 0 0; color: #a7f3d0; font-size: 13px; font-weight: 600;">${escapeHtml(subtitle)}</p>` : ''}
+            </td>
+          </tr>
 
-              <!-- Fallback Plain Link -->
-              <p style="margin: 24px 0 6px 0; color: #64748b; font-size: 12px;">
-                If the button above does not work, copy and paste this URL into your browser:
-              </p>
-              <p style="margin: 0 0 24px 0; word-break: break-all; font-size: 11px; color: #047857;">
-                <a href="${resetUrl}" style="color: #047857; text-decoration: underline;">${resetUrl}</a>
-              </p>
-
-              <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
-
-              <p style="margin: 0; color: #94a3b8; font-size: 12px; line-height: 1.5;">
-                If you did not request this password reset, you can safely ignore this email. Your existing password will remain secure and unchanged.
-              </p>
+          <!-- Body -->
+          <tr>
+            <td style="padding: 36px 34px;">
+              ${bodyHtml}
             </td>
           </tr>
 
           <!-- Footer -->
           <tr>
-            <td style="background-color: #f8fafc; padding: 20px 32px; text-align: center; border-top: 1px solid #e2e8f0;">
-              <p style="margin: 0; color: #64748b; font-size: 11px;">
-                &copy; ${new Date().getFullYear()} NMS Class of 2008 Alumni Association. All rights reserved.
+            <td style="background-color: #f8fafc; padding: 22px 32px; text-align: center; border-top: 1px solid #e2e8f0;">
+              <p style="margin: 0; color: #64748b; font-size: 11px; line-height: 1.6;">
+                &copy; ${new Date().getFullYear()} Nigerian Military School Zaria &middot; Class of 2008 Alumni Association. All rights reserved.
               </p>
               <p style="margin: 4px 0 0 0; color: #94a3b8; font-size: 10px;">
                 Brotherhood &bull; Discipline &bull; Digital Governance
+              </p>
+              <p style="margin: 8px 0 0 0;">
+                <a href="${appUrl}" target="_blank" style="color: #047857; font-size: 11px; font-weight: 600; text-decoration: none;">Visit the Alumni Portal</a>
               </p>
             </td>
           </tr>
@@ -122,10 +109,129 @@ export async function sendPasswordResetEmail({
     </tr>
   </table>
 </body>
-</html>
+</html>`;
+}
+
+async function dispatchViaResend({
+  to,
+  subject,
+  html,
+  logLabel,
+}: {
+  to: string;
+  subject: string;
+  html: string;
+  logLabel: string;
+}): Promise<EmailSendResult> {
+  const resendApiKey = process.env.RESEND_API_KEY;
+
+  if (!resendApiKey) {
+    // Fallback: no API key configured — log only.
+    return { success: true };
+  }
+
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: getFromAddress(),
+        to: [to],
+        subject,
+        html,
+      }),
+    });
+
+    if (!response.ok) {
+      const errJson = (await response.json().catch(() => null)) as { message?: string } | null;
+      console.warn(`[Resend ${logLabel} Error]:`, errJson || response.statusText);
+      return {
+        success: false,
+        error: errJson?.message || `Failed to dispatch email via Resend`,
+      };
+    }
+
+    const resData = (await response.json()) as { id?: string };
+    return { success: true, messageId: resData?.id };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Network error';
+    console.warn(`[${logLabel} Email Network Error]:`, message);
+    return { success: false, error: message };
+  }
+}
+
+// ─── Password Reset Email ────────────────────────────────────────────────────
+
+interface SendPasswordResetParams {
+  to: string;
+  fullName: string;
+  nmsNumber: string;
+  resetUrl: string;
+}
+
+export async function sendPasswordResetEmail({
+  to,
+  fullName,
+  nmsNumber,
+  resetUrl,
+}: SendPasswordResetParams): Promise<EmailSendResult> {
+  const isDev = process.env.NODE_ENV !== 'production';
+  const subject = 'Reset Your NMS 08 Portal Password';
+  const safeName = escapeHtml(fullName || 'Member');
+  const safeNms = escapeHtml(nmsNumber);
+
+  const bodyHtml = `
+    <h2 style="margin: 0 0 12px 0; color: #0f172a; font-size: 19px; font-weight: 700;">
+      Password Reset Request
+    </h2>
+    <p style="margin: 0 0 16px 0; color: #475569; font-size: 14px; line-height: 1.6;">
+      Dear Ex-Boy <strong>${safeName}</strong> (<span style="color: #047857; font-weight: 600;">${safeNms}</span>),
+    </p>
+    <p style="margin: 0 0 24px 0; color: #475569; font-size: 14px; line-height: 1.6;">
+      We received a request to reset the password for your NMS 08 Digital Governance Portal account. Click the button below to choose a new password:
+    </p>
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 28px 0;">
+      <tr>
+        <td align="center">
+          <a href="${resetUrl}" target="_blank" style="display: inline-block; background-color: #047857; background-image: linear-gradient(135deg, #059669 0%, #047857 100%); color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 14px 32px; border-radius: 12px; box-shadow: 0 4px 12px rgba(4, 120, 87, 0.35);">
+            Reset My Password
+          </a>
+        </td>
+      </tr>
+    </table>
+
+    <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 14px 16px; margin: 24px 0;">
+      <p style="margin: 0; color: #166534; font-size: 12px; line-height: 1.5;">
+        <strong>Security Note:</strong> This link is unique to your account and will expire in <strong>60 minutes</strong>. Once used, it will be automatically invalidated.
+      </p>
+    </div>
+
+    <p style="margin: 24px 0 6px 0; color: #64748b; font-size: 12px;">
+      If the button above does not work, copy and paste this URL into your browser:
+    </p>
+    <p style="margin: 0 0 24px 0; word-break: break-all; font-size: 11px; color: #047857;">
+      <a href="${resetUrl}" style="color: #047857; text-decoration: underline;">${resetUrl}</a>
+    </p>
+
+    <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
+
+    <p style="margin: 0; color: #94a3b8; font-size: 12px; line-height: 1.5;">
+      If you did not request this password reset, you can safely ignore this email. Your existing password will remain secure and unchanged.
+    </p>
   `;
 
-  // Always log to server console for operational visibility and debugging
+  const html = renderEmailShell({
+    preheader: 'Reset your NMS 08 portal password. This link expires in 60 minutes.',
+    badge: 'Official Member Portal',
+    title: 'Nigerian Military School Zaria',
+    subtitle: 'Class of 2008 Alumni Association',
+    bodyHtml,
+  });
+
   console.log('====================================================');
   console.log('[PASSWORD RESET DISPATCH]');
   console.log(`To: ${fullName} <${to}>`);
@@ -134,53 +240,14 @@ export async function sendPasswordResetEmail({
   console.log('Expires in 60 minutes');
   console.log('====================================================');
 
-  if (resendApiKey) {
-    try {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [to],
-          subject,
-          html,
-        }),
-      });
+  const result = await dispatchViaResend({
+    to,
+    subject,
+    html,
+    logLabel: 'Password Reset',
+  });
 
-      if (!response.ok) {
-        const errJson = await response.json().catch(() => null);
-        console.warn('[Resend API Error]:', errJson || response.statusText);
-        return {
-          success: false,
-          error: errJson?.message || 'Failed to dispatch email via Resend',
-          devUrl: isDev ? resetUrl : undefined,
-        };
-      }
-
-      const resData = await response.json();
-      return {
-        success: true,
-        messageId: resData?.id,
-        devUrl: isDev ? resetUrl : undefined,
-      };
-    } catch (err: any) {
-      console.warn('[Email Dispatch Network Error]:', err?.message);
-      return {
-        success: false,
-        error: err?.message,
-        devUrl: isDev ? resetUrl : undefined,
-      };
-    }
-  }
-
-  // Fallback when RESEND_API_KEY is not configured
-  return {
-    success: true,
-    devUrl: isDev ? resetUrl : undefined,
-  };
+  return isDev ? { ...result, devUrl: resetUrl } : result;
 }
 
 // ─── Birthday Email ───────────────────────────────────────────────────────────
@@ -198,102 +265,62 @@ export async function sendBirthdayEmail({
   nmsNumber,
   company,
 }: SendBirthdayEmailParams): Promise<EmailSendResult> {
-  const resendApiKey = process.env.RESEND_API_KEY;
-  // On Resend free plan without a verified domain, must use onboarding@resend.dev
-  const fromAddress = process.env.EMAIL_FROM || 'onboarding@resend.dev';
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://nms08.vercel.app';
+  const appUrl = getAppUrl();
+  const subject = '🎂 Happy Birthday from the NMS 08 Brotherhood';
+  const safeName = escapeHtml(fullName || 'Brethren');
+  const safeNms = nmsNumber ? escapeHtml(nmsNumber) : '';
+  const safeCompany = company ? escapeHtml(company) : '';
 
-  const subject = '🎂 Happy Birthday from NMS 08 Alumni Association!';
+  const bodyHtml = `
+    <p style="margin: 0 0 16px 0; color: #475569; font-size: 15px; line-height: 1.7;">
+      Dear Ex-Boy <strong style="color: #0f172a;">${safeName}</strong>${safeNms ? ` (<span style="color: #047857; font-weight: 600;">${safeNms}</span>)` : ''},
+    </p>
+    <p style="margin: 0 0 18px 0; color: #475569; font-size: 15px; line-height: 1.75;">
+      The brotherhood of <strong style="color: #0f172a;">NMS 08</strong> is wishing you a happy birthday. Today, your brothers across the world join together to celebrate you.
+    </p>
+    <p style="margin: 0 0 18px 0; color: #475569; font-size: 14px; line-height: 1.75;">
+      The bond we formed at Nigerian Military School Zaria has carried us far. It is a bond of discipline, loyalty and true brotherhood. On your special day, we give thanks for your life and for all that you have become.
+    </p>
 
-  const html = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #f0fdf4; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #f0fdf4; padding: 40px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" style="max-width: 560px; background-color: #ffffff; border-radius: 20px; overflow: hidden; border: 1px solid #bbf7d0; box-shadow: 0 10px 25px -5px rgba(4, 120, 87, 0.08);">
+    <div style="background-color: #f0fdf4; background-image: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%); border: 1px solid #86efac; border-radius: 18px; padding: 24px; margin: 26px 0; text-align: center;">
+      <div style="font-size: 34px; line-height: 1; margin-bottom: 8px;">🎂</div>
+      <p style="margin: 0; font-size: 19px; color: #047857; font-weight: 800; letter-spacing: -0.01em;">
+        Happy Birthday, Ex-Boy ${safeName}!
+      </p>
+      <p style="margin: 8px 0 0 0; color: #166534; font-size: 12px; font-weight: 600; letter-spacing: 0.04em;">
+        Many happy returns of the day
+      </p>
+    </div>
 
-          <!-- Header -->
-          <tr>
-            <td style="background: linear-gradient(135deg, #064e3b 0%, #047857 100%); padding: 40px 32px; text-align: center;">
-              <div style="font-size: 48px; margin-bottom: 12px;">🎂</div>
-              <div style="display: inline-block; padding: 5px 14px; background-color: rgba(255,255,255,0.15); border-radius: 9999px; font-size: 10px; font-weight: 700; color: #a7f3d0; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 10px;">
-                NMS Class of 2008
-              </div>
-              <h1 style="margin: 0; color: #ffffff; font-size: 26px; font-weight: 800; letter-spacing: -0.02em;">
-                Happy Birthday!
-              </h1>
-              <p style="margin: 6px 0 0 0; color: #a7f3d0; font-size: 13px; font-weight: 500;">
-                Nigerian Military School Zaria · Alumni Association
-              </p>
-            </td>
-          </tr>
+    <p style="margin: 0 0 18px 0; color: #475569; font-size: 14px; line-height: 1.75;">
+      We wish you sound health, long life, peace and greater heights in all your endeavours${safeCompany ? ` at <strong style="color: #0f172a;">${safeCompany}</strong>` : ''}. May the years ahead bring you joy and honour.
+    </p>
+    <p style="margin: 0 0 8px 0; color: #475569; font-size: 14px; line-height: 1.7;">
+      Stay close to your brothers on the alumni portal:
+    </p>
 
-          <!-- Body -->
-          <tr>
-            <td style="padding: 36px 32px;">
-              <p style="margin: 0 0 16px 0; color: #475569; font-size: 15px; line-height: 1.6;">
-                Dear Ex-Boy <strong style="color: #0f172a;">${fullName}</strong>${nmsNumber ? ` (<span style="color: #047857; font-weight: 600;">${nmsNumber}</span>)` : ''},
-              </p>
-              <p style="margin: 0 0 20px 0; color: #475569; font-size: 14px; line-height: 1.7;">
-                On behalf of the entire <strong>NMS Class of 2008 Alumni Association</strong>, we wish you a wonderful birthday filled with joy, good health, and continued success.
-              </p>
-              <p style="margin: 0 0 20px 0; color: #475569; font-size: 14px; line-height: 1.7;">
-                Your brotherhood with us is a bond forged in discipline and strengthened through the years. Today, we celebrate you — not just the day you were born, but everything you have become since those formative years at NMS Zaria.
-              </p>
+    <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 18px 0 6px 0;">
+      <tr>
+        <td align="left">
+          <a href="${appUrl}" target="_blank" style="display: inline-block; background-color: #047857; background-image: linear-gradient(135deg, #059669 0%, #047857 100%); color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 14px 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(4, 120, 87, 0.3);">
+            Visit Alumni Portal →
+          </a>
+        </td>
+      </tr>
+    </table>
 
-              <!-- Birthday wish box -->
-              <div style="background: linear-gradient(135deg, #f0fdf4, #dcfce7); border: 1px solid #86efac; border-radius: 16px; padding: 20px 24px; margin: 24px 0; text-align: center;">
-                <p style="margin: 0; font-size: 18px; color: #047857; font-weight: 800; letter-spacing: -0.01em;">
-                  🎉 Many Happy Returns of the Day! 🎉
-                </p>
-                <p style="margin: 8px 0 0 0; color: #166534; font-size: 12px;">
-                  Brotherhood · Discipline · Excellence
-                </p>
-              </div>
-
-              ${company ? `<p style="margin: 0 0 20px 0; color: #64748b; font-size: 13px;">We wish you great success in all your endeavours${company ? ` at <strong>${company}</strong>` : ''} and beyond.</p>` : ''}
-
-              <p style="margin: 0 0 4px 0; color: #475569; font-size: 14px; line-height: 1.6;">
-                Stay connected with your brothers on the alumni portal:
-              </p>
-              <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 16px 0;">
-                <tr>
-                  <td align="left">
-                    <a href="${appUrl}" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #059669, #047857); color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; padding: 12px 28px; border-radius: 12px; box-shadow: 0 4px 12px rgba(4,120,87,0.3);">
-                      Visit Alumni Portal →
-                    </a>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Footer -->
-          <tr>
-            <td style="background-color: #f8fafc; padding: 18px 32px; text-align: center; border-top: 1px solid #e2e8f0;">
-              <p style="margin: 0; color: #64748b; font-size: 11px;">
-                &copy; ${new Date().getFullYear()} NMS Class of 2008 Alumni Association. All rights reserved.
-              </p>
-              <p style="margin: 4px 0 0 0; color: #94a3b8; font-size: 10px;">
-                Brotherhood &bull; Discipline &bull; Digital Governance
-              </p>
-            </td>
-          </tr>
-
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>
+    <p style="margin: 22px 0 0 0; color: #64748b; font-size: 13px; line-height: 1.6;">
+      Once again, happy birthday from all of us. <strong style="color: #0f172a;">One set, one family.</strong>
+    </p>
   `;
+
+  const html = renderEmailShell({
+    preheader: `The brotherhood of NMS 08 wishes you a happy birthday, Ex-Boy ${fullName}.`,
+    badge: 'NMS Class of 2008',
+    title: 'Happy Birthday!',
+    subtitle: 'The Brotherhood of NMS 08 Celebrates You',
+    bodyHtml,
+  });
 
   console.log('====================================================');
   console.log('[BIRTHDAY EMAIL DISPATCH]');
@@ -301,40 +328,112 @@ export async function sendBirthdayEmail({
   console.log(`NMS Number: ${nmsNumber || 'N/A'}`);
   console.log('====================================================');
 
-  if (resendApiKey) {
-    try {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [to],
-          subject,
-          html,
-        }),
-      });
+  return dispatchViaResend({
+    to,
+    subject,
+    html,
+    logLabel: 'Birthday',
+  });
+}
 
-      if (!response.ok) {
-        const errJson = await response.json().catch(() => null);
-        console.warn('[Resend Birthday Error]:', errJson || response.statusText);
-        return {
-          success: false,
-          error: (errJson as { message?: string } | null)?.message || 'Failed to send birthday email',
-        };
-      }
+// ─── Dues Reminder Email ──────────────────────────────────────────────────────
 
-      const resData = await response.json() as { id?: string };
-      return { success: true, messageId: resData?.id };
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Network error';
-      console.warn('[Birthday Email Network Error]:', message);
-      return { success: false, error: message };
-    }
-  }
+interface SendDuesReminderParams {
+  to: string;
+  fullName: string;
+  nmsNumber?: string;
+  amountOutstanding: number;
+  monthlyDues: number;
+  annualDiscount: number;
+}
 
-  // Fallback: no API key configured — log only
-  return { success: true };
+function formatNaira(amount: number): string {
+  return `₦${Math.max(0, Math.round(amount)).toLocaleString('en-NG')}`;
+}
+
+export async function sendDuesReminderEmail({
+  to,
+  fullName,
+  nmsNumber,
+  amountOutstanding,
+  monthlyDues,
+  annualDiscount,
+}: SendDuesReminderParams): Promise<EmailSendResult> {
+  const appUrl = getAppUrl();
+  const payUrl = `${appUrl}/dashboard`;
+  const subject = 'A Gentle Reminder: Your NMS 08 Alumni Dues';
+  const safeName = escapeHtml(fullName || 'Brethren');
+  const safeNms = nmsNumber ? escapeHtml(nmsNumber) : '';
+
+  const bodyHtml = `
+    <p style="margin: 0 0 16px 0; color: #475569; font-size: 15px; line-height: 1.7;">
+      Dear Ex-Boy <strong style="color: #0f172a;">${safeName}</strong>${safeNms ? ` (<span style="color: #047857; font-weight: 600;">${safeNms}</span>)` : ''},
+    </p>
+    <p style="margin: 0 0 16px 0; color: #475569; font-size: 15px; line-height: 1.75;">
+      Warm greetings from your brothers in the <strong style="color: #0f172a;">NMS 08</strong> family.
+    </p>
+    <p style="margin: 0 0 16px 0; color: #475569; font-size: 14px; line-height: 1.75;">
+      We write with respect and brotherly affection to remind you of your monthly alumni dues. This notice is not a demand. It is a simple request from one brother to another.
+    </p>
+    <p style="margin: 0 0 16px 0; color: #475569; font-size: 14px; line-height: 1.75;">
+      Our dues keep our brotherhood strong. They support the welfare of our members, help us stand with brothers in times of joy and loss, and keep the programmes of our set alive.
+    </p>
+
+    <div style="background-color: #f0fdf4; background-image: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%); border: 1px solid #86efac; border-radius: 18px; padding: 22px 24px; margin: 26px 0;">
+      <p style="margin: 0 0 6px 0; color: #166534; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em;">
+        Your Dues Summary
+      </p>
+      <p style="margin: 0; color: #047857; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2;">
+        ${formatNaira(amountOutstanding)}
+      </p>
+      <p style="margin: 6px 0 0 0; color: #166534; font-size: 12px; line-height: 1.6;">
+        Outstanding balance so far this cycle<br />
+        Monthly dues: <strong>${formatNaira(monthlyDues)}</strong> &middot; Full year settlement: <strong>${formatNaira(annualDiscount)}</strong>
+      </p>
+    </div>
+
+    <p style="margin: 0 0 8px 0; color: #475569; font-size: 14px; line-height: 1.7;">
+      You can settle your dues in a minute on the member portal:
+    </p>
+
+    <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 18px 0 6px 0;">
+      <tr>
+        <td align="left">
+          <a href="${payUrl}" target="_blank" style="display: inline-block; background-color: #047857; background-image: linear-gradient(135deg, #059669 0%, #047857 100%); color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 14px 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(4, 120, 87, 0.3);">
+            Pay My Dues →
+          </a>
+        </td>
+      </tr>
+    </table>
+
+    <p style="margin: 22px 0 0 0; color: #64748b; font-size: 13px; line-height: 1.7;">
+      If you have already paid this month, we thank you. Please ignore this reminder and accept our gratitude.
+    </p>
+    <p style="margin: 14px 0 0 0; color: #475569; font-size: 14px; line-height: 1.7;">
+      Thank you for keeping the NMS 08 brotherhood alive.<br />
+      <strong style="color: #0f172a;">One set, one family.</strong>
+    </p>
+  `;
+
+  const html = renderEmailShell({
+    preheader: `A respectful reminder from the NMS 08 brotherhood about your alumni dues. Outstanding: ${formatNaira(amountOutstanding)}.`,
+    badge: 'NMS 08 Alumni Dues',
+    title: 'A Brotherly Reminder',
+    subtitle: 'Keeping the Brotherhood Strong',
+    bodyHtml,
+  });
+
+  console.log('====================================================');
+  console.log('[DUES REMINDER EMAIL DISPATCH]');
+  console.log(`To: ${fullName} <${to}>`);
+  console.log(`NMS Number: ${nmsNumber || 'N/A'}`);
+  console.log(`Outstanding: ${formatNaira(amountOutstanding)}`);
+  console.log('====================================================');
+
+  return dispatchViaResend({
+    to,
+    subject,
+    html,
+    logLabel: 'Dues Reminder',
+  });
 }
