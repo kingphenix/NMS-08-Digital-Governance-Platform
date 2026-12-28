@@ -67,6 +67,7 @@ import {
 } from 'lucide-react';
 import {
   PAYSTACK_PUBLIC_KEY,
+  PAYSTACK_SPLIT_CODE,
   buildPaymentReference,
   formatNaira,
   isPaystackConfigured,
@@ -1383,6 +1384,7 @@ export function MemberDashboard() {
         amount: Math.round(amountNgn * 100),
         currency: 'NGN',
         reference,
+        ...(PAYSTACK_SPLIT_CODE ? { split_code: PAYSTACK_SPLIT_CODE } : {}),
         metadata: {
           custom_fields: [
             { display_name: 'NMS Number', variable_name: 'nms_number', value: profile.nmsNo },

@@ -13,6 +13,9 @@ export const PAYSTACK_SCRIPT_SRC = 'https://js.paystack.co/v2/inline.js';
 
 export const PAYSTACK_PUBLIC_KEY = (process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || '').trim();
 
+/** Paystack split group code (starts with SPL_). Safe to expose like the public key. */
+export const PAYSTACK_SPLIT_CODE = (process.env.NEXT_PUBLIC_PAYSTACK_SPLIT_CODE || '').trim();
+
 /** True when a real public key has been supplied via env. */
 export function isPaystackConfigured(): boolean {
   return (
@@ -35,6 +38,7 @@ export interface PaystackTransactionOptions {
   reference?: string;
   metadata?: Record<string, unknown>;
   channels?: string[];
+  split_code?: string;
   onSuccess: (transaction: PaystackTransaction) => void;
   onLoad?: (response: { id?: string; accessCode?: string }) => void;
   onCancel?: () => void;
