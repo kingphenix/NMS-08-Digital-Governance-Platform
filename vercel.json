@@ -6,6 +6,10 @@
     },
     {
       "path": "/api/cron/dues-reminders",
+      "schedule": "0 8 12,25 * *"
+    },
+    {
+      "path": "/api/cron/new-month",
       "schedule": "0 8 1 * *"
     },
     {

@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { sendBroadcastEmailBatch } from '@/lib/email';
+import { sendBroadcastEmailBatch, type EmailAttachmentRef } from '@/lib/email';
 
 export type CampaignStatus = 'scheduled' | 'sending' | 'sent' | 'failed' | 'cancelled';
 
@@ -12,6 +12,7 @@ export interface EmailCampaign {
   title: string;
   body: string;
   image_url: string | null;
+  attachments?: EmailAttachmentRef[] | null;
   status: CampaignStatus;
   scheduled_for: string | null;
   batch_size: number;
@@ -212,6 +213,7 @@ export async function sendNextCampaignBatch(campaign: EmailCampaign): Promise<Ba
       heading: campaign.title,
       body: campaign.body,
       imageUrl: campaign.image_url || null,
+      attachments: campaign.attachments || null,
     });
 
     const sentCount = campaign.sent_count + result.sent;

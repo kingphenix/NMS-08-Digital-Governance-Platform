@@ -125,16 +125,23 @@ function renderEmailShell({ preheader, badge, title, subtitle, bodyHtml }: Email
 </html>`;
 }
 
+interface ResendAttachment {
+  filename: string;
+  content: string;
+}
+
 async function dispatchViaResend({
   to,
   subject,
   html,
   logLabel,
+  attachments,
 }: {
   to: string;
   subject: string;
   html: string;
   logLabel: string;
+  attachments?: ResendAttachment[];
 }): Promise<EmailSendResult> {
   const resendApiKey = process.env.RESEND_API_KEY;
 
@@ -155,6 +162,7 @@ async function dispatchViaResend({
         to: [to],
         subject,
         html,
+        ...(attachments && attachments.length > 0 ? { attachments } : {}),
       }),
     });
 
@@ -279,8 +287,11 @@ export async function sendBirthdayEmail({
   company,
 }: SendBirthdayEmailParams): Promise<EmailSendResult> {
   const appUrl = getAppUrl();
-  const subject = '🎂 Happy Birthday from the NMS 08 Brotherhood';
-  const safeName = escapeHtml(fullName || 'Brethren');
+  const first = firstNameOf(fullName);
+  const subject = first
+    ? `🎂 Happy Birthday, Ex-Boy ${first}!`
+    : '🎂 Happy Birthday from the NMS 08 Brotherhood';
+  const safeName = escapeHtml(fullName || 'Brother');
   const safeNms = nmsNumber ? escapeHtml(nmsNumber) : '';
   const safeCompany = company ? escapeHtml(company) : '';
 
@@ -323,7 +334,7 @@ export async function sendBirthdayEmail({
     </table>
 
     <p style="margin: 22px 0 0 0; color: #64748b; font-size: 13px; line-height: 1.6;">
-      Once again, happy birthday from all of us. <strong style="color: #0f172a;">One set, one family.</strong>
+      Once again, happy birthday from all of us. <strong style="color: #0f172a;">One Set. One Vision. Lasting Legacy.</strong>
     </p>
   `;
 
@@ -364,6 +375,13 @@ function formatNaira(amount: number): string {
   return `₦${Math.max(0, Math.round(amount)).toLocaleString('en-NG')}`;
 }
 
+/** First name of a member, used to make automated emails personal. */
+function firstNameOf(fullName?: string | null): string {
+  const clean = String(fullName || '').trim();
+  if (!clean) return '';
+  return clean.split(/\s+/)[0];
+}
+
 export async function sendDuesReminderEmail({
   to,
   fullName,
@@ -374,8 +392,11 @@ export async function sendDuesReminderEmail({
 }: SendDuesReminderParams): Promise<EmailSendResult> {
   const appUrl = getAppUrl();
   const payUrl = `${appUrl}/dashboard`;
-  const subject = 'A Gentle Reminder: Your NMS 08 Alumni Dues';
-  const safeName = escapeHtml(fullName || 'Brethren');
+  const first = firstNameOf(fullName);
+  const subject = first
+    ? `${first}, a gentle reminder about your NMS 08 alumni dues`
+    : 'A Gentle Reminder: Your NMS 08 Alumni Dues';
+  const safeName = escapeHtml(fullName || 'Brother');
   const safeNms = nmsNumber ? escapeHtml(nmsNumber) : '';
 
   const bodyHtml = `
@@ -424,7 +445,7 @@ export async function sendDuesReminderEmail({
     </p>
     <p style="margin: 14px 0 0 0; color: #475569; font-size: 14px; line-height: 1.7;">
       Thank you for keeping the NMS 08 brotherhood alive.<br />
-      <strong style="color: #0f172a;">One set, one family.</strong>
+      <strong style="color: #0f172a;">One Set. One Vision. Lasting Legacy.</strong>
     </p>
   `;
 
@@ -451,13 +472,162 @@ export async function sendDuesReminderEmail({
   });
 }
 
+// ─── Happy New Month Email ────────────────────────────────────────────────────
+
+interface SendNewMonthParams {
+  to: string;
+  fullName: string;
+  nmsNumber?: string;
+}
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+export async function sendNewMonthEmail({
+  to,
+  fullName,
+  nmsNumber,
+}: SendNewMonthParams): Promise<EmailSendResult> {
+  const appUrl = getAppUrl();
+  const first = firstNameOf(fullName);
+  const monthName = MONTH_NAMES[new Date().getMonth()] || '';
+  const subject = first
+    ? `Happy New Month, Ex-Boy ${first}!`
+    : 'Happy New Month from the NMS 08 Brotherhood';
+  const safeName = escapeHtml(fullName || 'Brother');
+  const safeNms = nmsNumber ? escapeHtml(nmsNumber) : '';
+  const safeMonth = escapeHtml(monthName);
+
+  const bodyHtml = `
+    <p style="margin: 0 0 16px 0; color: #475569; font-size: 15px; line-height: 1.7;">
+      Dear Ex-Boy <strong style="color: #0f172a;">${safeName}</strong>${safeNms ? ` (<span style="color: #047857; font-weight: 600;">${safeNms}</span>)` : ''},
+    </p>
+    <p style="margin: 0 0 18px 0; color: #475569; font-size: 15px; line-height: 1.75;">
+      Happy New Month from your brothers in the <strong style="color: #0f172a;">NMS 08</strong> family. As we step into <strong style="color: #0f172a;">${safeMonth}</strong>, we thank God for your life and for the bond that keeps us together.
+    </p>
+
+    <div style="background-color: #f0fdf4; background-image: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%); border: 1px solid #86efac; border-radius: 18px; padding: 24px; margin: 26px 0; text-align: center;">
+      <div style="font-size: 32px; line-height: 1; margin-bottom: 8px;">🎉</div>
+      <p style="margin: 0; font-size: 19px; color: #047857; font-weight: 800; letter-spacing: -0.01em;">
+        Happy New Month, Ex-Boy ${safeName}!
+      </p>
+      <p style="margin: 8px 0 0 0; color: #166534; font-size: 12px; font-weight: 600; letter-spacing: 0.04em;">
+        ${safeMonth} &middot; One Set. One Vision. Lasting Legacy.
+      </p>
+    </div>
+
+    <p style="margin: 0 0 18px 0; color: #475569; font-size: 14px; line-height: 1.75;">
+      May this month bring you good health, peace, favour and greater success in all that you do. Continue to carry the discipline and honour of Nigerian Military School Zaria wherever you go.
+    </p>
+    <p style="margin: 0 0 8px 0; color: #475569; font-size: 14px; line-height: 1.7;">
+      Stay close to your brothers on the alumni portal:
+    </p>
+
+    <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 18px 0 6px 0;">
+      <tr>
+        <td align="left">
+          <a href="${appUrl}" target="_blank" style="display: inline-block; background-color: #047857; background-image: linear-gradient(135deg, #059669 0%, #047857 100%); color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 14px 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(4, 120, 87, 0.3);">
+            Visit Alumni Portal →
+          </a>
+        </td>
+      </tr>
+    </table>
+
+    <p style="margin: 22px 0 0 0; color: #64748b; font-size: 13px; line-height: 1.6;">
+      Your brothers are wishing you a blessed month.<br />
+      <strong style="color: #0f172a;">One Set. One Vision. Lasting Legacy.</strong>
+    </p>
+  `;
+
+  const html = renderEmailShell({
+    preheader: `Happy New Month, Ex-Boy ${fullName}. The NMS 08 brotherhood wishes you a blessed ${monthName}.`,
+    badge: 'NMS Class of 2008',
+    title: 'Happy New Month!',
+    subtitle: 'From the Brotherhood of NMS 08',
+    bodyHtml,
+  });
+
+  console.log('====================================================');
+  console.log('[NEW MONTH EMAIL DISPATCH]');
+  console.log(`To: ${fullName} <${to}>`);
+  console.log(`NMS Number: ${nmsNumber || 'N/A'}`);
+  console.log('====================================================');
+
+  return dispatchViaResend({
+    to,
+    subject,
+    html,
+    logLabel: 'New Month',
+  });
+}
+
 // ─── Admin Broadcast Email ────────────────────────────────────────────────────
+
+export interface EmailAttachmentRef {
+  url: string;
+  filename: string;
+}
+
+/** Largest document we will attach to one email. */
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
+function cleanAttachmentName(name?: string | null): string {
+  const cleaned = String(name || 'attachment')
+    .replace(/[\\/:*?"<>|\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  return cleaned || 'attachment';
+}
+
+/**
+ * Loads each attached document and turns it into the base64 form Resend needs.
+ * Accepts an uploaded data URL (local dev) or a stored https link.
+ */
+async function resolveAttachments(
+  attachments?: EmailAttachmentRef[] | null
+): Promise<{ ok: true; list: ResendAttachment[] } | { ok: false; error: string }> {
+  const list: ResendAttachment[] = [];
+  for (const item of attachments || []) {
+    const url = String(item?.url || '').trim();
+    const filename = cleanAttachmentName(item?.filename);
+    if (!url) return { ok: false, error: `Attachment "${filename}" has no file link.` };
+    try {
+      if (/^data:[^;]+;base64,/i.test(url)) {
+        const base64 = url.slice(url.indexOf(',') + 1);
+        const size = Buffer.from(base64, 'base64').length;
+        if (size > MAX_ATTACHMENT_BYTES) {
+          return { ok: false, error: `Attachment "${filename}" is too large.` };
+        }
+        list.push({ filename, content: base64 });
+      } else if (/^https?:\/\//i.test(url)) {
+        const response = await fetch(url);
+        if (!response.ok) {
+          return { ok: false, error: `Could not load attachment "${filename}".` };
+        }
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (buffer.length > MAX_ATTACHMENT_BYTES) {
+          return { ok: false, error: `Attachment "${filename}" is too large.` };
+        }
+        list.push({ filename, content: buffer.toString('base64') });
+      } else {
+        return { ok: false, error: `Attachment "${filename}" has an invalid link.` };
+      }
+    } catch {
+      return { ok: false, error: `Could not load attachment "${filename}".` };
+    }
+  }
+  return { ok: true, list };
+}
 
 export interface BroadcastEmailContent {
   subject: string;
   heading: string;
   body: string;
   imageUrl?: string | null;
+  attachments?: EmailAttachmentRef[] | null;
 }
 
 function renderBroadcastBody(body: string): string {
@@ -507,7 +677,7 @@ export function renderBroadcastEmailHtml({
       </tr>
     </table>
     <p style="margin: 22px 0 0 0; color: #64748b; font-size: 13px; line-height: 1.6;">
-      <strong style="color: #0f172a;">One set, one family.</strong>
+      <strong style="color: #0f172a;">One Set. One Vision. Lasting Legacy.</strong>
     </p>
   `;
 
@@ -527,6 +697,8 @@ export async function sendBroadcastEmailToAddress(
   to: { email: string; full_name?: string | null },
   content: BroadcastEmailContent
 ): Promise<EmailSendResult> {
+  const resolved = await resolveAttachments(content.attachments);
+  if (!resolved.ok) return { success: false, error: resolved.error };
   const html = renderBroadcastEmailHtml({
     toName: to.full_name || undefined,
     subject: content.subject,
@@ -539,6 +711,7 @@ export async function sendBroadcastEmailToAddress(
     subject: content.subject,
     html,
     logLabel: 'Test Broadcast',
+    attachments: resolved.list,
   });
 }
 
@@ -563,6 +736,12 @@ export async function sendBroadcastEmailBatch(
   let failed = 0;
   const errors: string[] = [];
 
+  const resolved = await resolveAttachments(content.attachments);
+  if (!resolved.ok) {
+    return { sent: 0, failed: recipients.length, errors: [resolved.error] };
+  }
+  const attachments = resolved.list;
+
   // Resend accepts up to 100 messages per batch call.
   for (let i = 0; i < recipients.length; i += 100) {
     const chunk = recipients.slice(i, i + 100);
@@ -577,6 +756,7 @@ export async function sendBroadcastEmailBatch(
         body: content.body,
         imageUrl: content.imageUrl,
       }),
+      ...(attachments.length > 0 ? { attachments } : {}),
     }));
 
     try {

@@ -18,6 +18,7 @@ const LOGS_FILE = path.join(DATA_DIR, 'dues_reminder_logs.json');
 
 interface ReminderLog {
   month: string; // YYYY-MM
+  date?: string; // YYYY-MM-DD of the send (12th or 25th)
   nms_number: string;
   email: string;
   full_name: string;
@@ -124,6 +125,7 @@ async function handleDuesReminderDispatch(req: Request) {
 
     const now = new Date();
     const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const todayKey = `${monthKey}-${String(now.getDate()).padStart(2, '0')}`;
     const arrearsDue = accruedArrearsNgn(now);
 
     const registered = (members as Array<{
@@ -160,20 +162,21 @@ async function handleDuesReminderDispatch(req: Request) {
         continue;
       }
 
-      const alreadySent =
-        logs.some(
-          (l) =>
-            l.month === monthKey &&
-            ((nmsKey && normalizeNmsKey(l.nms_number) === nmsKey) || l.email === email) &&
-            l.status === 'sent'
-        );
+      // Reminders now go out twice a month (12th and 25th), so skip only if
+      // this member already got today's reminder.
+      const alreadySent = logs.some(
+        (l) =>
+          l.date === todayKey &&
+          ((nmsKey && normalizeNmsKey(l.nms_number) === nmsKey) || l.email === email) &&
+          l.status === 'sent'
+      );
 
       if (alreadySent) {
         results.push({
           member: member.full_name || '',
           email,
           status: 'skipped',
-          reason: 'Already reminded this month',
+          reason: 'Already reminded today',
           outstanding,
         });
         continue;
@@ -191,7 +194,7 @@ async function handleDuesReminderDispatch(req: Request) {
 
       const emailRes = await sendDuesReminderEmail({
         to: email,
-        fullName: member.full_name || 'Brethren',
+        fullName: member.full_name || 'Brother',
         nmsNumber: member.nms_number || undefined,
         amountOutstanding: outstanding,
         monthlyDues: MONTHLY_DUES_NGN,
@@ -200,6 +203,7 @@ async function handleDuesReminderDispatch(req: Request) {
 
       logs.push({
         month: monthKey,
+        date: todayKey,
         nms_number: member.nms_number || '',
         email,
         full_name: member.full_name || '',
@@ -222,6 +226,7 @@ async function handleDuesReminderDispatch(req: Request) {
     return NextResponse.json({
       ok: true,
       month: monthKey,
+      date: todayKey,
       registeredCount: registered.length,
       resentCount: results.filter((r) => r.status === 'sent').length,
       skippedCount: results.filter((r) => r.status === 'skipped').length,

@@ -15,10 +15,17 @@ import {
   Play,
   Image as ImageIcon,
   Upload,
+  Paperclip,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+
+interface EmailAttachment {
+  url: string;
+  filename: string;
+  size?: number;
+}
 
 interface EmailCampaign {
   id: string;
@@ -26,6 +33,7 @@ interface EmailCampaign {
   title: string;
   body: string;
   image_url?: string | null;
+  attachments?: EmailAttachment[] | null;
   status: 'scheduled' | 'sending' | 'sent' | 'failed' | 'cancelled';
   scheduled_for: string | null;
   batch_size: number;
@@ -79,6 +87,10 @@ export function AdminEmailsManager() {
   const [imageUrl, setImageUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const [attachments, setAttachments] = useState<EmailAttachment[]>([]);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const attachmentInputRef = useRef<HTMLInputElement | null>(null);
+  const MAX_ATTACHMENTS = 3;
   const [sampleName, setSampleName] = useState('Ex-Boy Sample Name');
   const [scheduleAt, setScheduleAt] = useState('');
   const [batchSize, setBatchSize] = useState(25);
@@ -112,7 +124,13 @@ export function AdminEmailsManager() {
     loadCampaigns();
   }, [loadCampaigns]);
 
-  const formContent = () => ({ subject: subject.trim(), title: title.trim(), body: body.trim(), imageUrl: imageUrl.trim() || null });
+  const formContent = () => ({
+    subject: subject.trim(),
+    title: title.trim(),
+    body: body.trim(),
+    imageUrl: imageUrl.trim() || null,
+    attachments: attachments.map((a) => ({ url: a.url, filename: a.filename })),
+  });
 
   const validateForm = (): string | null => {
     const c = formContent();
@@ -155,6 +173,38 @@ export function AdminEmailsManager() {
     } finally {
       setUploadingImage(false);
       if (imageInputRef.current) imageInputRef.current.value = '';
+    }
+  };
+
+  const handleAttachmentUpload = async (files: FileList) => {
+    setUploadingAttachment(true);
+    setMessage(null);
+    try {
+      const next: EmailAttachment[] = [...attachments];
+      for (const file of Array.from(files)) {
+        if (next.length >= MAX_ATTACHMENTS) {
+          setMessage({ type: 'error', text: `You can attach up to ${MAX_ATTACHMENTS} documents to one email.` });
+          break;
+        }
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await fetch('/api/admin/emails/attachment', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok || !data?.ok || !data?.attachment) {
+          setMessage({ type: 'error', text: data?.message || `Could not upload ${file.name}.` });
+          continue;
+        }
+        next.push(data.attachment);
+        setAttachments([...next]);
+        if (data.notice) {
+          setMessage({ type: 'success', text: data.notice });
+        }
+      }
+    } catch {
+      setMessage({ type: 'error', text: 'Network error while uploading a document.' });
+    } finally {
+      setUploadingAttachment(false);
+      if (attachmentInputRef.current) attachmentInputRef.current.value = '';
     }
   };
 
@@ -540,6 +590,63 @@ export function AdminEmailsManager() {
             )}
           </div>
 
+          <div>
+            <label className={labelCls}>Documents attached (optional)</label>
+            <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+              <input
+                ref={attachmentInputRef}
+                id="email-attachments"
+                type="file"
+                multiple
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.zip,image/jpeg,image/png,image/webp,image/gif"
+                className="hidden"
+                onChange={(e) => {
+                  const files = e.target.files;
+                  if (files && files.length > 0) handleAttachmentUpload(files);
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => attachmentInputRef.current?.click()}
+                disabled={uploadingAttachment || uploadingImage || busyAction !== null || attachments.length >= MAX_ATTACHMENTS}
+                icon={<Paperclip className="w-4 h-4" />}
+              >
+                {uploadingAttachment ? 'Uploading…' : 'Attach documents'}
+              </Button>
+              <span className="text-[11px] text-slate-400">
+                PDF, Word, Excel, PowerPoint, CSV, TXT, ZIP or an image. Up to {MAX_ATTACHMENTS} files, 5MB each.
+                Each member gets a private copy of the file with their email.
+              </span>
+            </div>
+            {attachments.length > 0 && (
+              <div className="mt-2 space-y-1.5">
+                {attachments.map((a, idx) => (
+                  <div
+                    key={`${a.filename}-${idx}`}
+                    className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                  >
+                    <Paperclip className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                    <span className="text-[11px] text-slate-600 flex-1 truncate">
+                      {a.filename}
+                      {typeof a.size === 'number' && a.size > 0 ? ` (${Math.max(1, Math.round(a.size / 1024))} KB)` : ''}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                      icon={<X className="w-3.5 h-3.5" />}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className={labelCls} htmlFor="email-batch">Batch size</label>
@@ -694,6 +801,9 @@ export function AdminEmailsManager() {
                           Created {new Date(c.created_at).toLocaleString('en-NG')}
                           {c.scheduled_for ? ` • Scheduled for ${new Date(c.scheduled_for).toLocaleString('en-NG')}` : ''}
                           {c.completed_at ? ` • Finished ${new Date(c.completed_at).toLocaleString('en-NG')}` : ''}
+                          {Array.isArray(c.attachments) && c.attachments.length > 0
+                            ? ` • ${c.attachments.length} attachment${c.attachments.length > 1 ? 's' : ''}`
+                            : ''}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
