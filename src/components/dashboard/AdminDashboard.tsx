@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/Button';
 import { DuesTrendChart, CompanyComplianceChart } from './Charts';
 import { AdminReportsManager } from './AdminReportsManager';
 import { AdminEventsManager } from './AdminEventsManager';
+import { AdminEmailsManager } from './AdminEmailsManager';
 import { ANNUAL_ARREARS_CAP_NGN, ANNUAL_DISCOUNT_NGN, MONTHLY_DUES_NGN } from '@/lib/dues-utils';
 import { formatNaira } from '@/lib/paystack';
 import {
@@ -175,7 +176,7 @@ export function AdminDashboard() {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [showSortDropdown, setShowSortDropdown] = useState(false);
   const [activeAdminSection, setActiveAdminSection] = useState<
-    'overview' | 'members' | 'dues' | 'wedding' | 'employment' | 'events' | 'communications' | 'suggestions' | 'reports'
+    'overview' | 'members' | 'dues' | 'wedding' | 'employment' | 'events' | 'communications' | 'emails' | 'suggestions' | 'reports'
   >('overview');
 
   // Broadcast modal & announcements state
@@ -1127,6 +1128,10 @@ export function AdminDashboard() {
       title: 'Communications',
       description: 'Manage member announcements and portal broadcasts.',
     },
+    emails: {
+      title: 'Emails',
+      description: 'Send private emails to all registered members now, or schedule them for later.',
+    },
     suggestions: {
       title: 'Suggestions',
       description: 'Review feedback shared by members and visitors.',
@@ -1163,6 +1168,7 @@ export function AdminDashboard() {
               { id: 'employment' as const, label: 'Employment', icon: <Briefcase className="w-4 h-4" /> },
               { id: 'events' as const, label: 'Events', icon: <Calendar className="w-4 h-4" /> },
               { id: 'communications' as const, label: 'Communications', icon: <Megaphone className="w-4 h-4" /> },
+              { id: 'emails' as const, label: 'Emails', icon: <Mail className="w-4 h-4" /> },
               { id: 'suggestions' as const, label: 'Suggestions', icon: <MessageSquare className="w-4 h-4" /> },
               { id: 'reports' as const, label: 'Reports', icon: <FileText className="w-4 h-4" /> },
             ].map((item) => {
@@ -2902,6 +2908,15 @@ export function AdminDashboard() {
             <div className="space-y-6">
               <Card variant="glass" className="p-6">
                 <AdminEventsManager />
+              </Card>
+            </div>
+          )}
+
+          {/* EMAILS SECTION */}
+          {activeAdminSection === 'emails' && (
+            <div className="space-y-6">
+              <Card variant="glass" className="p-6">
+                <AdminEmailsManager />
               </Card>
             </div>
           )}

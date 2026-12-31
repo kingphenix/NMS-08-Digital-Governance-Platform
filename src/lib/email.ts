@@ -437,3 +437,138 @@ export async function sendDuesReminderEmail({
     logLabel: 'Dues Reminder',
   });
 }
+
+// ─── Admin Broadcast Email ────────────────────────────────────────────────────
+
+export interface BroadcastEmailContent {
+  subject: string;
+  heading: string;
+  body: string;
+  imageUrl?: string | null;
+}
+
+function renderBroadcastBody(body: string): string {
+  return String(body || '')
+    .replace(/\r\n/g, '\n')
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map(
+      (block) =>
+        `<p style="margin: 0 0 16px 0; color: #475569; font-size: 15px; line-height: 1.75; white-space: pre-wrap;">${escapeHtml(block)}</p>`
+    )
+    .join('\n');
+}
+
+/** Builds the full HTML for one admin broadcast email, personalised for one member. */
+export function renderBroadcastEmailHtml({
+  toName,
+  subject,
+  heading,
+  body,
+  imageUrl,
+}: BroadcastEmailContent & { toName?: string }): string {
+  const appUrl = getAppUrl();
+  const safeName = escapeHtml(toName || 'Ex-Boy');
+  const safeImageUrl = String(imageUrl || '').trim();
+  const imageBlock = /^(https?:\/\/|data:image\/)/i.test(safeImageUrl)
+    ? `
+    <div style="margin: 0 0 22px 0; text-align: center;">
+      <img src="${escapeHtml(safeImageUrl)}" alt="${escapeHtml(heading)}" style="display: block; width: 100%; max-width: 532px; height: auto; border: 0; border-radius: 14px; margin: 0 auto;" />
+    </div>`
+    : '';
+
+  const bodyHtml = `
+    ${imageBlock}
+    <p style="margin: 0 0 16px 0; color: #475569; font-size: 15px; line-height: 1.7;">
+      Dear Ex-Boy <strong style="color: #0f172a;">${safeName}</strong>,
+    </p>
+    ${renderBroadcastBody(body)}
+    <table role="presentation" cellspacing="0" cellpadding="0" style="margin: 22px 0 6px 0;">
+      <tr>
+        <td align="left">
+          <a href="${appUrl}" target="_blank" style="display: inline-block; background-color: #047857; background-image: linear-gradient(135deg, #059669 0%, #047857 100%); color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 14px 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(4, 120, 87, 0.3);">
+            Visit Alumni Portal →
+          </a>
+        </td>
+      </tr>
+    </table>
+    <p style="margin: 22px 0 0 0; color: #64748b; font-size: 13px; line-height: 1.6;">
+      <strong style="color: #0f172a;">One set, one family.</strong>
+    </p>
+  `;
+
+  return renderEmailShell({
+    preheader: subject,
+    badge: 'NMS 08 Official Notice',
+    title: heading,
+    subtitle: 'NMS 08 Alumni Association',
+    bodyHtml,
+  });
+}
+
+/**
+ * Sends one private email per recipient through Resend's batch endpoint.
+ * Each message has exactly one recipient, so no member sees another's address.
+ */
+export async function sendBroadcastEmailBatch(
+  recipients: Array<{ email: string; full_name?: string | null }>,
+  content: BroadcastEmailContent
+): Promise<{ sent: number; failed: number; errors: string[] }> {
+  const resendApiKey = process.env.RESEND_API_KEY;
+  if (!resendApiKey) {
+    return {
+      sent: 0,
+      failed: recipients.length,
+      errors: ['Email service is not configured (RESEND_API_KEY is missing).'],
+    };
+  }
+
+  let sent = 0;
+  let failed = 0;
+  const errors: string[] = [];
+
+  // Resend accepts up to 100 messages per batch call.
+  for (let i = 0; i < recipients.length; i += 100) {
+    const chunk = recipients.slice(i, i + 100);
+    const payload = chunk.map((r) => ({
+      from: getFromAddress(),
+      to: [r.email],
+      subject: content.subject,
+      html: renderBroadcastEmailHtml({
+        toName: r.full_name || undefined,
+        subject: content.subject,
+        heading: content.heading,
+        body: content.body,
+        imageUrl: content.imageUrl,
+      }),
+    }));
+
+    try {
+      const response = await fetch('https://api.resend.com/emails/batch', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const errJson = (await response.json().catch(() => null)) as { message?: string } | null;
+        const message = errJson?.message || `Resend batch failed (HTTP ${response.status})`;
+        console.warn('[Resend Broadcast Batch Error]:', message);
+        failed += chunk.length;
+        if (!errors.includes(message)) errors.push(message);
+      } else {
+        sent += chunk.length;
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Network error';
+      failed += chunk.length;
+      if (!errors.includes(message)) errors.push(message);
+    }
+  }
+
+  return { sent, failed, errors };
+}
