@@ -34,7 +34,7 @@ function getAppUrl(): string {
 
 /** Logo is served from /public so email clients can load it by absolute URL. */
 function getLogoUrl(): string {
-  return `${getAppUrl()}/nms08-email-logo-v2.png`;
+  return `${getAppUrl()}/nms08-email-logo.png`;
 }
 
 /**
