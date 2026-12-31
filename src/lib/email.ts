@@ -508,6 +508,28 @@ export function renderBroadcastEmailHtml({
 }
 
 /**
+ * Sends the broadcast draft to one single address (a test email).
+ */
+export async function sendBroadcastEmailToAddress(
+  to: { email: string; full_name?: string | null },
+  content: BroadcastEmailContent
+): Promise<EmailSendResult> {
+  const html = renderBroadcastEmailHtml({
+    toName: to.full_name || undefined,
+    subject: content.subject,
+    heading: content.heading,
+    body: content.body,
+    imageUrl: content.imageUrl,
+  });
+  return dispatchViaResend({
+    to: to.email,
+    subject: content.subject,
+    html,
+    logLabel: 'Test Broadcast',
+  });
+}
+
+/**
  * Sends one private email per recipient through Resend's batch endpoint.
  * Each message has exactly one recipient, so no member sees another's address.
  */

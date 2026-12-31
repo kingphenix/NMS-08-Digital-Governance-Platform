@@ -82,6 +82,7 @@ export function AdminEmailsManager() {
   const [sampleName, setSampleName] = useState('Ex-Boy Sample Name');
   const [scheduleAt, setScheduleAt] = useState('');
   const [batchSize, setBatchSize] = useState(25);
+  const [testEmail, setTestEmail] = useState('');
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -225,6 +226,43 @@ export function AdminEmailsManager() {
         }
         break;
       }
+    }
+  };
+
+  const handleSendTest = async () => {
+    const err = validateForm();
+    if (err) {
+      setMessage({ type: 'error', text: err });
+      return;
+    }
+    const target = testEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
+      setMessage({ type: 'error', text: 'Please enter a valid test email address.' });
+      return;
+    }
+    setBusyAction('test');
+    setMessage(null);
+    try {
+      const res = await fetch('/api/admin/emails', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'test',
+          ...formContent(),
+          testEmail: target,
+          sampleName: sampleName.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!data?.ok) {
+        setMessage({ type: 'error', text: data?.message || 'Could not send the test email.' });
+        return;
+      }
+      setMessage({ type: 'success', text: data.message || `Test email sent to ${target}.` });
+    } catch {
+      setMessage({ type: 'error', text: 'Network error while sending the test email.' });
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -575,6 +613,35 @@ export function AdminEmailsManager() {
             >
               Set time to 1 hour from now
             </Button>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+            <label className={labelCls} htmlFor="email-test-address">
+              Send a single test email
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="email-test-address"
+                type="email"
+                className={inputCls}
+                value={testEmail}
+                onChange={(e) => setTestEmail(e.target.value)}
+                placeholder="you@example.com"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleSendTest}
+                disabled={busyAction !== null || uploadingImage}
+                icon={<Send className="w-4 h-4" />}
+              >
+                {busyAction === 'test' ? 'Sending test…' : 'Send test email'}
+              </Button>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Sends this draft to one address only. No member gets it and it is not added to the history.
+            </p>
           </div>
         </CardContent>
       </Card>

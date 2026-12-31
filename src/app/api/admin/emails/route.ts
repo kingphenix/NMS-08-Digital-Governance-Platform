@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/server-auth';
-import { renderBroadcastEmailHtml } from '@/lib/email';
+import { renderBroadcastEmailHtml, sendBroadcastEmailToAddress } from '@/lib/email';
 import {
   deleteCampaign,
   getCampaign,
@@ -68,6 +68,7 @@ export async function GET(request: Request) {
  * action "preview"  — returns the email HTML with a sample member name.
  * action "send"     — starts sending to all registered members in batches.
  * action "schedule" — saves the email to send at scheduleAt.
+ * action "test"     — sends the draft to one address (testEmail) only.
  */
 export async function POST(request: Request) {
   if (!requireAdmin(request)) {
@@ -99,6 +100,31 @@ export async function POST(request: Request) {
         imageUrl: content.imageUrl,
       }),
     });
+  }
+
+  if (action === 'test') {
+    const testEmail = String(body?.testEmail || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testEmail) || testEmail.length > 254) {
+      return NextResponse.json({ ok: false, message: 'Please enter a valid test email address.' }, { status: 400 });
+    }
+    if (!process.env.RESEND_API_KEY) {
+      return NextResponse.json(
+        { ok: false, message: 'Email service is not configured (RESEND_API_KEY is missing).' },
+        { status: 400 }
+      );
+    }
+    const testName = String(body?.sampleName || '').trim() || undefined;
+    const result = await sendBroadcastEmailToAddress(
+      { email: testEmail, full_name: testName || null },
+      { subject: content.subject, heading: content.title, body: content.body, imageUrl: content.imageUrl }
+    );
+    if (!result.success) {
+      return NextResponse.json(
+        { ok: false, message: `Test email could not be sent: ${result.error || 'unknown error'}` },
+        { status: 502 }
+      );
+    }
+    return NextResponse.json({ ok: true, message: `Test email sent to ${testEmail}.` });
   }
 
   if (action !== 'send' && action !== 'schedule') {
