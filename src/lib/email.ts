@@ -43,7 +43,20 @@ function getLogoUrl(): string {
  * domain is verified in Resend.
  */
 function getFromAddress(): string {
-  return process.env.EMAIL_FROM || 'NMS 08 Alumni Association <onboarding@resend.dev>';
+  const defaultFrom = 'NMS 08 Alumni Association <onboarding@resend.dev>';
+  // Env values can arrive wrapped in quotes or with line breaks (e.g. from a dashboard).
+  const raw = String(process.env.EMAIL_FROM || '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .replace(/^["']+/, '')
+    .replace(/["']+$/, '')
+    .trim();
+  if (!raw) return defaultFrom;
+  const emailOnly = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+  const named = /^[^<>]+<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>$/;
+  if (emailOnly.test(raw) || named.test(raw)) return raw;
+  console.warn('[email] EMAIL_FROM has an invalid format. Falling back to the default sender.');
+  return defaultFrom;
 }
 
 function renderEmailShell({ preheader, badge, title, subtitle, bodyHtml }: EmailShellOptions): string {
